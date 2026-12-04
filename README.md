@@ -1,0 +1,57 @@
+# Dinner Party
+
+A family dinner app: recipes, "shortcut suppers" (dinners put together from store-bought shortcuts; called combos in the code), wish lists, a weekly planner with guest counts, a Walmart shopping list that drops into anyone’s Walmart cart, and after-dinner reviews.
+
+It runs on this computer. Open it in a phone's browser and "Add to Home Screen" to install it like an app:
+
+- Anywhere: `https://<pc-name>.<tailnet>.ts.net` (Tailscale Funnel → port 3000)
+- Home Wi-Fi: `http://<this-PC's-IP>:3000`
+
+## Running it
+
+The **"Dinner Party" scheduled task** starts the app (`scripts/start-server.cmd`) when you sign in to Windows, and the script restarts the app within 5 seconds if it stops. Logs go to `data/server.log`. Tailscale starts with Windows on its own and keeps Funnel on.
+
+After changing code:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\rebuild.ps1
+```
+
+It stops the task, its restart loop and the server, builds, starts the task again, and waits until the app answers.
+
+- First-time setup: copy `.env.example` to `.env.local` and fill it in, then `npm install`, `npm run build`, then `powershell -ExecutionPolicy Bypass -File scripts\install-autostart.ps1` (no admin needed).
+- Funnel: `tailscale funnel --bg 3000` to turn on, `tailscale funnel --https=443 off` to take the app off the internet.
+- Walmart API credentials live in `data/walmart/` (Consumer ID, key version, private key; git-ignored).
+- Claude features use Claude Code on this PC, signed in to your Claude account (no API key). The app finds `claude.exe` itself (`CLAUDE_BIN`, `~/.local/bin`, PATH, or the copy bundled with the Claude desktop app). Claude runs with no tools, so text from the internet can't make it do anything. Limits: 2 at once, 60 an hour.
+- Discover needs a free Spoonacular key, pasted in Family & settings.
+
+- The family password lives in `.env.local` (`FAMILY_PASSWORD=…`, not case-sensitive). Changing it signs every phone out.
+- Data is one SQLite file in `data/family.db` (git-ignored). Back up the `data/` folder.
+- For development with live reload: `npm run dev`.
+- New app icons: `node scripts/make-icons.mjs`.
+
+## What's where
+
+- `app/(app)/…` – the screens (home, recipes, combos, recipe detail, add/import, review, wish lists, family).
+- `app/actions.ts` – every form submission (server actions).
+- `lib/db.ts` – database + migrations (seeds the family from `FAMILY_MEMBERS` and the starter combos).
+- `lib/starter-combos.ts` – the starter library of shortcut suppers.
+- `lib/gluten.ts` – gluten flags (easy swap / hard to swap / check label).
+- `lib/importer.ts` – reads recipe pages via their schema.org Recipe data.
+- `lib/ingredients.ts` – parses, scales and merges ingredient lines for the shopping list.
+- `lib/plan.ts` – week plan, headcounts, shopping list state, pantry staples, settings.
+- `lib/walmart.ts` – Walmart add-to-cart link and search links (store set in Family & settings).
+- `lib/walmart-api.ts` – signed calls to Walmart's product API: search, and price/stock at our store (cached).
+- `lib/claude.ts` – runs Claude Code headless (no tools, structured JSON answers).
+- `lib/suggest.ts` – "Build a shortcut supper" and "5 more like this" ideas (`app/(app)/combos/build`, `combos/inbox`).
+- `lib/extract.ts` – Claude reads a recipe from a video caption, pasted text or screenshots (Add › Link / Screenshot).
+- `lib/spoonacular.ts` – Discover search: the "Discover new" tab on Recipes (`components/DiscoverResults.tsx`), preview at `app/(app)/recipes/discover/[id]`.
+- `app/(app)/shop/pick` – pick "our usual" Walmart item for an ingredient; picked items go straight into the Walmart cart link. Tap a result (`shop/pick/item`) for a big photo, size and servings.
+
+## Milestones
+
+1. ✅ Password + avatars, recipe box + link import, starter combos, wish lists, after-dinner review.
+2. ✅ Weekly planner with headcounts, shopping list + pantry, Walmart add-to-cart link.
+3. ✅ Claude features: Build a shortcut supper, "5 more like this", video/screenshot import; Spoonacular Discover.
+4. Cook Mode, nightly backup (auto-start with Windows is done).
+5. ✅ Access away from home (Tailscale Funnel).

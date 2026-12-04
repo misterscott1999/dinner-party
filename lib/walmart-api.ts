@@ -1,0 +1,200 @@
+// Walmart affiliate product API (walmart.io, Developer account). Server-only.
+// Credentials live in data/walmart/: consumer-id.txt, key-version.txt, private-key.pem (git-ignored).
+// Each request is signed with our private key; Walmart checks it against the public key we uploaded.
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DATA_DIR } from "./db";
+
+const DIR = path.join(DATA_DIR, "walmart");
+const BASE = "https://developer.api.walmart.com/api-proxy/service/affil/product/v2";
+
+type Creds = { consumerId: string; keyVersion: string; privateKey: string };
+let creds: Creds | null | undefined;
+
+function loadCreds(): Creds | null {
+  if (creds !== undefined) return creds;
+  try {
+    creds = {
+      consumerId: fs.readFileSync(path.join(DIR, "consumer-id.txt"), "utf8").trim(),
+      keyVersion: fs.readFileSync(path.join(DIR, "key-version.txt"), "utf8").trim(),
+      privateKey: fs.readFileSync(path.join(DIR, "private-key.pem"), "utf8"),
+    };
+    if (!creds.consumerId || !creds.keyVersion) creds = null;
+  } catch {
+    creds = null;
+  }
+  return creds;
+}
+
+export const walmartApiReady = () => loadCreds() !== null;
+
+function signedHeaders(c: Creds): Record<string, string> {
+  const ts = String(Date.now());
+  // Walmart signs the header values in name order (consumer id, timestamp, key version), each ending in \n.
+  const signature = crypto.createSign("RSA-SHA256").update(`${c.consumerId}\n${ts}\n${c.keyVersion}\n`).sign(c.privateKey, "base64");
+  return {
+    "WM_CONSUMER.ID": c.consumerId,
+    "WM_CONSUMER.INTIMESTAMP": ts,
+    "WM_SEC.KEY_VERSION": c.keyVersion,
+    "WM_SEC.AUTH_SIGNATURE": signature,
+    Accept: "application/json",
+  };
+}
+
+// Small in-memory cache: searches for an hour, store prices/stock for 30 minutes.
+const cache = new Map<string, { until: number; data: unknown }>();
+
+async function getJson<T>(url: string, ttlMs: number): Promise<T | null> {
+  const hit = cache.get(url);
+  if (hit && hit.until > Date.now()) return hit.data as T;
+  const c = loadCreds();
+  if (!c) return null;
+  try {
+    const res = await fetch(url, { headers: signedHeaders(c), signal: AbortSignal.timeout(8000) });
+    if (!res.ok) {
+      console.error(`[walmart] ${res.status} for ${url.replace(BASE, "")}`);
+      return null;
+    }
+    const data = (await res.json()) as T;
+    cache.set(url, { until: Date.now() + ttlMs, data });
+    if (cache.size > 500) cache.delete(cache.keys().next().value!);
+    return data;
+  } catch (e) {
+    console.error(`[walmart] request failed: ${(e as Error).message}`);
+    return null;
+  }
+}
+
+type RawItem = {
+  itemId: number;
+  name: string;
+  salePrice?: number;
+  size?: string;
+  thumbnailImage?: string;
+  mediumImage?: string;
+  largeImage?: string;
+  shortDescription?: string;
+  longDescription?: string;
+  stock?: string;
+  offerType?: string;
+};
+
+export type Stock = "in" | "low" | "out" | "unknown";
+
+export type WalmartItem = {
+  itemId: string;
+  name: string;
+  size: string;
+  price: number | null;
+  image: string;
+  /** Big photo for the product page. */
+  bigImage: string;
+  stock: Stock;
+  /** "About 5 servings (label)", "Single serving", "Party size"… or "" when Walmart doesn't say. */
+  servings: string;
+  /** Short plain-text description. */
+  about: string;
+};
+
+/** Walmart's image server resizes on request: ask for a crisp 800px version. */
+function bigVersion(url: string): string {
+  if (!url) return "";
+  const base = url.split("?")[0];
+  return `${base}?odnHeight=800&odnWidth=800&odnBg=FFFFFF`;
+}
+
+const plain = (html?: string) =>
+  (html ?? "").replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#?\w+;/g, " ").replace(/\s+/g, " ").trim();
+
+/** "5.625 LBR" → "5.6 lb", "38 oz" stays. */
+function niceSize(size?: string): string {
+  const s = (size ?? "").trim();
+  const m = s.match(/^([\d.]+)\s*(lbr?|lbs?|pounds?)$/i);
+  if (m) return `${Math.round(parseFloat(m[1]) * 10) / 10} lb`;
+  return s.replace(/\bfl oz\b/i, "fl oz");
+}
+
+/** How many it feeds, from the name or description. Label servings are often smaller than real portions. */
+export function servingsFrom(name: string, text: string): string {
+  if (/\b(single[- ]serve|single serving|for one)\b/i.test(name)) return "Single serving";
+  const t = `${name}. ${text}`;
+  const num = "(\\d+(?:\\.\\d+)?(?:\\s*(?:-|to)\\s*\\d+)?(?:\\s+1\\/2)?)";
+  const patterns = [
+    new RegExp(`\\b(?:serves|feeds)\\s+(?:up to\\s+)?${num}`, "i"),
+    new RegExp(`\\babout\\s+${num}\\s+servings`, "i"),
+    new RegExp(`\\b${num}\\s+servings\\s+per\\s+container`, "i"),
+    new RegExp(`\\b${num}\\s+servings\\b`, "i"),
+  ];
+  for (const p of patterns) {
+    const m = t.match(p);
+    if (m && parseFloat(m[1]) > 0 && parseFloat(m[1]) < 100) return `About ${m[1].replace(/\s+1\/2/, "½")} servings (label)`;
+  }
+  if (/\bparty size\b/i.test(name)) return "Party size";
+  if (/\bfamily size\b/i.test(name)) return "Family size";
+  return "";
+}
+
+function stockOf(s?: string): Stock {
+  const v = (s ?? "").toLowerCase();
+  if (!v) return "unknown";
+  if (v.includes("not")) return "out";
+  if (v.includes("limited") || v.includes("last")) return "low";
+  if (v.includes("available")) return "in";
+  return "unknown";
+}
+
+function toItem(r: RawItem): WalmartItem {
+  const short = plain(r.shortDescription);
+  const long = plain(r.longDescription);
+  return {
+    itemId: String(r.itemId),
+    name: r.name,
+    size: niceSize(r.size),
+    price: typeof r.salePrice === "number" ? r.salePrice : null,
+    image: r.mediumImage || r.thumbnailImage || "",
+    bigImage: bigVersion(r.largeImage || r.mediumImage || r.thumbnailImage || ""),
+    stock: stockOf(r.stock),
+    servings: servingsFrom(r.name, `${short} ${long}`),
+    about: (short || long).slice(0, 600),
+  };
+}
+
+/** Price and stock for up to many items at one store (Walmart allows 20 ids per call). */
+export async function storeLookup(itemIds: string[], storeId: string): Promise<Map<string, WalmartItem>> {
+  const ids = [...new Set(itemIds.filter((id) => /^\d{5,15}$/.test(id)))];
+  const out = new Map<string, WalmartItem>();
+  const store = /^\d+$/.test(storeId) ? `&storeId=${storeId}` : "";
+  for (let i = 0; i < ids.length; i += 20) {
+    const chunk = ids.slice(i, i + 20).join(",");
+    const data = await getJson<{ items?: RawItem[] }>(`${BASE}/items?ids=${chunk}${store}`, 30 * 60 * 1000);
+    for (const r of data?.items ?? []) out.set(String(r.itemId), toItem(r));
+  }
+  return out;
+}
+
+/** Search the Walmart catalog, then fill in our store's price and stock. In-stock items first. */
+export async function searchProducts(query: string, storeId: string): Promise<WalmartItem[] | null> {
+  const q = query.trim().slice(0, 80);
+  if (!q) return [];
+  const data = await getJson<{ items?: RawItem[] }>(`${BASE}/search?query=${encodeURIComponent(q)}&numItems=15`, 60 * 60 * 1000);
+  if (!data) return null;
+  const found = (data.items ?? []).map(toItem);
+  const local = await storeLookup(found.map((i) => i.itemId), storeId);
+  const rank: Record<Stock, number> = { in: 0, low: 1, unknown: 2, out: 3 };
+  return found
+    .map((i) => {
+      const l = local.get(i.itemId);
+      return l ? { ...i, price: l.price ?? i.price, stock: l.stock, servings: i.servings || l.servings } : { ...i, stock: "unknown" as Stock };
+    })
+    .map((i, n) => ({ i, n }))
+    .sort((a, b) => rank[a.i.stock] - rank[b.i.stock] || a.n - b.n)
+    .map(({ i }) => i);
+}
+
+export const STOCK_LABEL: Record<Stock, { text: string; cls: string }> = {
+  in: { text: "In stock", cls: "bg-gf-ok-container text-on-gf-ok-container" },
+  low: { text: "Low stock", cls: "bg-gf-swap-container text-on-gf-swap-container" },
+  out: { text: "Out at our store", cls: "bg-error-container text-on-error-container" },
+  unknown: { text: "Stock unknown", cls: "bg-surface-container-highest text-on-surface-variant" },
+};
