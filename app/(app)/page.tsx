@@ -26,10 +26,18 @@ export default async function Home() {
 
       {/* Tonight: the gold card */}
       {tonight ? (
-        <Link href={`/r/${tonight.recipe.id}`} className="state-layer mt-5 block rounded-xl bg-tertiary-fixed p-5 text-on-tertiary-fixed">
-          <span className="flex items-center gap-1.5 type-label-l"><Icon name="celebration" size={18} fill /> Tonight · {tonight.headcount} at the table</span>
-          <span className="mt-1 block type-headline-s">{tonight.recipe.title}</span>
-        </Link>
+        <div className="mt-5 flex items-center gap-2 rounded-xl bg-tertiary-fixed p-2 text-on-tertiary-fixed">
+          <Link href={`/r/${tonight.recipe.id}`} className="state-layer min-w-0 flex-1 rounded-lg p-3">
+            <span className="flex items-center gap-1.5 type-label-l"><Icon name="celebration" size={18} fill /> Tonight · {tonight.headcount} at the table</span>
+            <span className="mt-1 block type-headline-s">{tonight.recipe.title}</span>
+          </Link>
+          <Link
+            href={`/cook/${tonight.recipe.id}?for=${tonight.headcount}`}
+            className="state-layer flex h-20 w-20 shrink-0 flex-col items-center justify-center gap-1 rounded-lg bg-on-tertiary-fixed type-label-l text-tertiary-fixed"
+          >
+            <Icon name="cooking" size={28} /> Cook
+          </Link>
+        </div>
       ) : (
         <Link href="/plan" className="state-layer mt-5 flex items-center gap-4 rounded-xl bg-surface-container-high p-5 text-on-surface">
           <span className="flex-1">

@@ -26,7 +26,9 @@ It stops the task, its restart loop and the server, builds, starts the task agai
 - Discover needs a free Spoonacular key, pasted in Family & settings.
 
 - The family password lives in `.env.local` (`FAMILY_PASSWORD=…`, not case-sensitive). Changing it signs every phone out.
-- Data is one SQLite file in `data/family.db` (git-ignored). Back up the `data/` folder.
+- Data is one SQLite file in `data/family.db` (git-ignored).
+- **Backups:** every night after 3 a.m. (or once the PC is on, if it was off then) the app copies the database to `data/backups/family-YYYY-MM-DD.db`, and to `BACKUP_DIR` from `.env.local` if set (a OneDrive folder here), keeping the newest 30 in each. Family & settings shows the last backup and has **Back up now**. The Walmart key and `.env.local` are not in the backup: keep your own copy of those.
+- **Restoring a backup:** stop the app (`Stop-ScheduledTask "Dinner Party"`, then end the node process on port 3000, or run the first lines of `scripts/rebuild.ps1`), delete `data/family.db-wal` and `data/family.db-shm`, copy the backup over `data/family.db`, then `Start-ScheduledTask "Dinner Party"`.
 - For development with live reload: `npm run dev`.
 - New app icons: `node scripts/make-icons.mjs`.
 
@@ -36,6 +38,8 @@ It stops the task, its restart loop and the server, builds, starts the task agai
 - `app/actions.ts` – every form submission (server actions).
 - `lib/db.ts` – database + migrations (seeds the family from `FAMILY_MEMBERS` and the starter combos).
 - `lib/starter-combos.ts` – the starter library of shortcut suppers.
+- `components/CookMode.tsx` + `app/cook/[id]/` – Cook Mode: one big step at a time, screen kept on, amounts scaled to the headcount, step timers, hands-free voice.
+- `lib/backup.ts` + `instrumentation*.ts` – the nightly backup.
 - `lib/gluten.ts` – gluten flags (easy swap / hard to swap / check label).
 - `lib/importer.ts` – reads recipe pages via their schema.org Recipe data.
 - `lib/ingredients.ts` – parses, scales and merges ingredient lines for the shopping list.
@@ -53,5 +57,5 @@ It stops the task, its restart loop and the server, builds, starts the task agai
 1. ✅ Password + avatars, recipe box + link import, starter combos, wish lists, after-dinner review.
 2. ✅ Weekly planner with headcounts, shopping list + pantry, Walmart add-to-cart link.
 3. ✅ Claude features: Build a shortcut supper, "5 more like this", video/screenshot import; Spoonacular Discover.
-4. Cook Mode, nightly backup (auto-start with Windows is done).
+4. ✅ Cook Mode, nightly backup, auto-start with Windows.
 5. ✅ Access away from home (Tailscale Funnel).

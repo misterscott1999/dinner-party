@@ -2,12 +2,17 @@ import { requirePerson } from "@/lib/auth";
 import { listPeople } from "@/lib/data";
 import { getSetting, defaultHeadcount } from "@/lib/plan";
 import { storePage } from "@/lib/walmart";
-import { savePeopleAction, saveSettingsAction, signOutAction } from "@/app/actions";
+import { backupNowAction, savePeopleAction, saveSettingsAction, signOutAction } from "@/app/actions";
+import { backupDirs, lastBackup, localBackups } from "@/lib/backup";
+import { SubmitButton } from "@/components/Pending";
 import { Avatar, Icon, Notice, PageTitle, btn, btnGhost, card, input, label, textLink } from "@/components/ui";
 
-export default async function FamilyPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string }> }) {
+export default async function FamilyPage({ searchParams }: { searchParams: Promise<{ saved?: string; error?: string; backup?: string }> }) {
   await requirePerson();
-  const { saved, error } = await searchParams;
+  const { saved, error, backup } = await searchParams;
+  const last = lastBackup();
+  const kept = localBackups().length;
+  const when = last ? new Date(last.at).toLocaleString("en-US", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
   const hasSpoonKey = getSetting("spoonacular_key").length > 0;
   const people = listPeople();
   const storeId = getSetting("walmart_store_id");
@@ -56,6 +61,24 @@ export default async function FamilyPage({ searchParams }: { searchParams: Promi
         </div>
         <button className={`${btn} w-full`}>Save</button>
       </form>
+
+      <h2 id="backups" className="mt-10 mb-3 type-title-l text-on-surface">Backups</h2>
+      <div className={`${card} space-y-3`}>
+        {backup && last && !last.error && <Notice tone="ok">Backed up just now.</Notice>}
+        {last?.error && <Notice tone="error">The last backup had a problem: {last.error}</Notice>}
+        <p className="type-body-m text-on-surface">
+          {last ? <>Last backup: <b>{when}</b> ({Math.max(1, Math.round(last.bytes / 1024))} KB).</> : "No backup yet."}{" "}
+          Every night after 3 a.m. the app saves a copy of everything (recipes, plans, reviews, wish lists) and keeps the newest 30.
+        </p>
+        <ul className="space-y-1 type-body-s text-on-surface-variant">
+          {backupDirs().map((d, i) => (
+            <li key={d} className="break-all">{i === 0 ? `On this PC (${kept} kept): ` : "Also copied to: "}{d}</li>
+          ))}
+        </ul>
+        <form action={backupNowAction}>
+          <SubmitButton className={`${btnGhost} w-full`}>Back up now</SubmitButton>
+        </form>
+      </div>
 
       <form action={signOutAction} className="mt-10">
         <button className={`${btnGhost} w-full`}><Icon name="close" size={18} /> Sign this phone out</button>

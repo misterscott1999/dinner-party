@@ -79,9 +79,12 @@ export default async function RecipePage({ params, searchParams }: Props) {
 
       <MarkButtons recipe={recipe} me={me} people={people} />
 
+      {(isCombo || recipe.steps.length > 0) && (
+        <Link href={`/cook/${recipe.id}`} className={`${btnBig} h-16 w-full type-title-m`}><Icon name="cooking" /> Start cooking</Link>
+      )}
       <div className="grid grid-cols-2 gap-2">
         <Link href={`/plan/add?recipe=${recipe.id}`} className={btnTonalBig}><Icon name="calendar_month" /> Plan it</Link>
-        <Link href={`/review/${recipe.id}`} className={btnBig}><Icon name="star" /> How was it?</Link>
+        <Link href={`/review/${recipe.id}`} className={btnTonalBig}><Icon name="star" /> How was it?</Link>
       </div>
 
       {isCombo ? (

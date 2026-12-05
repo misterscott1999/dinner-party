@@ -16,6 +16,7 @@ import { ClaudeError, claudeReady, type ClaudeImage } from "@/lib/claude";
 import { extractRecipe } from "@/lib/extract";
 import { SpoonacularError, getRecipeInfo } from "@/lib/spoonacular";
 import { addSuggestion, buildCombos, moreLikeThis, skipSuggestion, startMoreLikeThis } from "@/lib/suggest";
+import { backupNow } from "@/lib/backup";
 import { PROTEINS, STARCHES, VEGGIES } from "@/lib/taxonomy";
 import {
   changeHeadcount, defaultHeadcount, removeMeal, removeProduct, saveProduct, setHave, setInCart, setMeal, setQty, setSetting,
@@ -272,6 +273,12 @@ export async function inCartAction(form: FormData) {
   const key = str(form, "key");
   if (isIsoDate(week) && key) setInCart(week, key, str(form, "inCart") === "1");
   revalidatePath("/shop");
+}
+
+export async function backupNowAction() {
+  await requirePerson();
+  backupNow();
+  redirect("/family?backup=1#backups");
 }
 
 export async function saveSettingsAction(form: FormData) {
