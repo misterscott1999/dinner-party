@@ -42,6 +42,19 @@ export function weekStartOf(iso: string): string {
   return addDays(iso, -back);
 }
 
+/**
+ * Plan and Shop show 7 days at a time, starting today by default ("week" in their URLs is the first day).
+ * The window that shows a date: the next 7 days if it's in them, otherwise 7 days starting on it.
+ */
+export function windowFor(iso: string): string {
+  const t = today();
+  return iso >= t && iso <= addDays(t, 6) ? t : iso;
+}
+export function planHref(date: string): string {
+  const start = windowFor(date);
+  return start === today() ? "/plan" : `/plan?week=${start}`;
+}
+
 export function dayLabel(iso: string): { weekday: string; short: string } {
   const d = parse(iso);
   return {

@@ -11,7 +11,7 @@ import {
 } from "@/lib/data";
 import { guessTags } from "@/lib/taxonomy";
 import { importFromUrl, parseUrl, type RecipeDraft } from "@/lib/importer";
-import { isIsoDate, today, weekStartOf } from "@/lib/format";
+import { isIsoDate, planHref, today } from "@/lib/format";
 import { ClaudeError, claudeReady, type ClaudeImage } from "@/lib/claude";
 import { extractRecipe } from "@/lib/extract";
 import { SpoonacularError, getRecipeInfo } from "@/lib/spoonacular";
@@ -19,8 +19,10 @@ import { addSuggestion, buildCombos, moreLikeThis, skipSuggestion, startMoreLike
 import { backupNow } from "@/lib/backup";
 import { PROTEINS, STARCHES, VEGGIES } from "@/lib/taxonomy";
 import {
-  changeHeadcount, defaultHeadcount, removeMeal, removeProduct, saveProduct, setHave, setInCart, setMeal, setQty, setSetting,
+  addExtra, changeHeadcount, defaultHeadcount, getProduct, removeExtra, removeMeal, removeProduct, saveProduct, setHave, setInCart,
+  setMeal, setQty, setSetting,
 } from "@/lib/plan";
+import { walmartApiReady } from "@/lib/walmart-api";
 
 const str = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const num = (f: FormData, k: string) => {
@@ -203,7 +205,7 @@ export async function planMealAction(form: FormData) {
   if (!isIsoDate(date) || !recipeId || !getRecipe(recipeId)) redirect("/plan");
   setMeal(date, recipeId, num(form, "headcount") ?? defaultHeadcount());
   revalidatePath("/", "layout");
-  redirect(`/plan?week=${weekStartOf(date)}`);
+  redirect(planHref(date));
 }
 
 export async function removeMealAction(form: FormData) {
@@ -265,6 +267,27 @@ export async function forgetProductAction(form: FormData) {
   const key = str(form, "key");
   if (key) removeProduct(key);
   revalidatePath("/shop", "layout");
+}
+
+/** Add something that isn't for a dinner. With the Walmart API, go straight to picking it unless it's been picked before. */
+export async function addExtraAction(form: FormData) {
+  const me = await requirePerson();
+  const name = str(form, "name").replace(/\s+/g, " ").trim().slice(0, 80);
+  const week = isIsoDate(str(form, "week")) ? str(form, "week") : today();
+  if (!name) redirect(`/shop?week=${week}#extras`);
+  const key = addExtra(name, me.id);
+  revalidatePath("/shop");
+  if (walmartApiReady() && !getProduct(key)) {
+    redirect(`/shop/pick?${new URLSearchParams({ key, week, name, q: name }).toString()}`);
+  }
+  redirect(`/shop?week=${week}#extras`);
+}
+
+export async function removeExtraAction(form: FormData) {
+  await requirePerson();
+  const id = num(form, "id");
+  if (id) removeExtra(id);
+  revalidatePath("/shop");
 }
 
 export async function inCartAction(form: FormData) {

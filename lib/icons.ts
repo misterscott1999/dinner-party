@@ -27,6 +27,7 @@ export const ICONS = [
   "favorite",
   "format_list_bulleted",
   "group",
+  "history",
   "home",
   "image",
   "inbox",

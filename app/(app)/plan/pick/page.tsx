@@ -2,7 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { requirePerson } from "@/lib/auth";
 import { listPeople, listRecipes, markedIds, type Person, type Recipe } from "@/lib/data";
-import { dayLabel, isIsoDate, weekStartOf } from "@/lib/format";
+import { dayLabel, isIsoDate, planHref } from "@/lib/format";
 import { defaultHeadcount, mealOn } from "@/lib/plan";
 import { planMealAction } from "@/app/actions";
 import { Avatar, BucketBadge, GfBadge, Icon, ListGroup, RecipeThumb, backLink, btn, listItem } from "@/components/ui";
@@ -57,7 +57,7 @@ export default async function PickPage({ searchParams }: Props) {
 
   return (
     <main>
-      <Link href={`/plan?week=${weekStartOf(date)}`} className={backLink}><Icon name="arrow_back" size={20} /> Week</Link>
+      <Link href={planHref(date)} className={backLink}><Icon name="arrow_back" size={20} /> Plan</Link>
       <h1 className="mt-1 type-headline-m text-on-surface">{d.weekday}’s dinner</h1>
       <p className="mt-1 type-body-m text-on-surface-variant">{d.short}{current ? ` · now: ${current.recipe.title}` : ""}</p>
       <form action="/plan/pick" role="search" className="mt-4 flex h-14 items-center gap-2 rounded-full bg-surface-container-high px-4 text-on-surface focus-within:ring-2 focus-within:ring-primary">

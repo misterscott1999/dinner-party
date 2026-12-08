@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requirePerson } from "@/lib/auth";
 import { getRecipe } from "@/lib/data";
-import { addDays, dayLabel, isIsoDate, today, weekStartOf } from "@/lib/format";
+import { addDays, dayLabel, isIsoDate, today } from "@/lib/format";
 import { defaultHeadcount, weekDays } from "@/lib/plan";
 import { planMealAction } from "@/app/actions";
 import { Icon, ListGroup, backLink, listRow } from "@/components/ui";
@@ -14,8 +14,8 @@ export default async function AddToPlanPage({ searchParams }: { searchParams: Pr
   const recipe = getRecipe(Number(sp.recipe));
   if (!recipe) notFound();
   const now = today();
-  const start = isIsoDate(sp.week) && sp.week > weekStartOf(now) ? sp.week : now;
-  const days = [...weekDays(weekStartOf(start)), ...weekDays(addDays(weekStartOf(start), 7))].filter((d) => d.date >= now).slice(0, 10);
+  const start = isIsoDate(sp.week) && sp.week > now ? sp.week : now;
+  const days = [...weekDays(start), ...weekDays(addDays(start, 7))].slice(0, 10);
 
   return (
     <main>

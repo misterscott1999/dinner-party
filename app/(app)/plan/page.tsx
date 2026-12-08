@@ -1,19 +1,23 @@
 import Link from "next/link";
 import { requirePerson } from "@/lib/auth";
 import { listRecipes } from "@/lib/data";
-import { addDays, dayLabel, isIsoDate, today, weekLabel, weekStartOf } from "@/lib/format";
+import { addDays, dayLabel, isIsoDate, today, weekLabel } from "@/lib/format";
 import { recentProjectMeal, weekDays } from "@/lib/plan";
 import { headcountAction, removeMealAction } from "@/app/actions";
-import { BucketBadge, GfBadge, Icon, ListGroup, RecipeThumb, btnBig, btnText, btnTextMuted, iconBtn, listItem, listRow } from "@/components/ui";
+import { BucketBadge, Empty, GfBadge, Icon, ListGroup, RecipeThumb, btnBig, btnText, btnTextMuted, iconBtn, listItem, listRow } from "@/components/ui";
 
 export default async function PlanPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   await requirePerson();
   const { week: w } = await searchParams;
   const now = today();
-  const week = weekStartOf(isIsoDate(w) ? w : now);
-  const days = weekDays(week);
+  // 7 days at a time, starting today unless ?week= picks another first day (arrows move 7 days).
+  const week = isIsoDate(w) ? w : now;
+  const isNow = week === now;
+  const allPast = addDays(week, 6) < now;
+  // Looking back: only the nights that had a dinner. Today onward: every night, so empty ones can be planned.
+  const days = weekDays(week).filter((d) => d.meal || d.date >= now);
   const planned = days.filter((d) => d.meal);
-  const needsProject = !recentProjectMeal(week);
+  const needsProject = !allPast && !recentProjectMeal(week);
   const projectIdeas = needsProject ? listRecipes({ project: true, order: "random", limit: 2 }) : [];
 
   const stepper = "state-layer flex h-10 w-10 items-center justify-center rounded-full bg-surface-container-high text-on-surface";
@@ -21,15 +25,22 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
   return (
     <main>
       <div className="mt-2 mb-1 flex items-center justify-between">
-        <Link href={`/plan?week=${addDays(week, -7)}`} className={`${iconBtn} -ml-3`} aria-label="Previous week"><Icon name="chevron_left" /></Link>
+        <Link href={`/plan?week=${addDays(week, -7)}`} className={`${iconBtn} -ml-3`} aria-label="Earlier 7 days"><Icon name="chevron_left" /></Link>
         <div className="text-center">
-          <h1 className="type-headline-s text-on-surface">{week === weekStartOf(now) ? "This week" : week === addDays(weekStartOf(now), 7) ? "Next week" : "Week of"}</h1>
+          <h1 className="type-headline-s text-on-surface">{isNow ? "Next 7 days" : allPast ? "Past dinners" : "Coming up"}</h1>
           <p className="type-body-m text-on-surface-variant">{weekLabel(week)}</p>
         </div>
-        <Link href={`/plan?week=${addDays(week, 7)}`} className={`${iconBtn} -mr-3`} aria-label="Next week"><Icon name="chevron_right" /></Link>
+        <Link href={`/plan?week=${addDays(week, 7)}`} className={`${iconBtn} -mr-3`} aria-label="Later 7 days"><Icon name="chevron_right" /></Link>
       </div>
 
-      <p className="mb-4 text-center type-body-m text-on-surface-variant">Tap a night to plan dinner. Guests scale the shopping.</p>
+      {isNow ? (
+        <p className="mb-4 text-center type-body-m text-on-surface-variant">Tap a night to plan dinner. Guests scale the shopping.</p>
+      ) : (
+        <div className="mb-3 flex justify-center">
+          <Link href="/plan" className={btnText}><Icon name="arrow_back" size={18} /> Back to the next 7 days</Link>
+        </div>
+      )}
+      {days.length === 0 && <Empty icon="calendar_month">No dinners were planned these days.</Empty>}
 
       <ListGroup>
         {days.map(({ date, meal }) => {
@@ -37,7 +48,8 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
           const isToday = date === now;
           const past = date < now;
           const dayCls = `type-label-l ${isToday ? "text-primary" : "text-on-surface-variant"}`;
-          const dayText = <>{d.weekday}{isToday ? " · tonight" : ""} <span className="font-normal opacity-80">· {d.short}</span></>;
+          const name = isToday ? "Tonight" : date === addDays(now, 1) ? "Tomorrow" : d.weekday;
+          const dayText = <>{name} <span className="font-normal opacity-80">· {isToday || name === "Tomorrow" ? `${d.weekday.slice(0, 3)}, ` : ""}{d.short}</span></>;
           return meal ? (
             <div key={date} className={`${listItem} flex-col items-stretch gap-2 ${isToday ? "ring-2 ring-inset ring-primary" : ""}`}>
               <p className={dayCls}>{dayText}</p>
@@ -102,7 +114,13 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
         </div>
       )}
 
-      {planned.length > 0 && (
+      {isNow && (
+        <div className="mt-2 flex justify-center">
+          <Link href={`/plan?week=${addDays(now, -7)}`} className={btnText}><Icon name="history" size={18} /> Past dinners</Link>
+        </div>
+      )}
+
+      {planned.length > 0 && !allPast && (
         <Link href={`/shop?week=${week}`} className={`${btnBig} mt-6 w-full`}>
           <Icon name="shopping_cart" /> Shopping list · {planned.length} dinner{planned.length > 1 ? "s" : ""}
         </Link>

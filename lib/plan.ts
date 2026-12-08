@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { listRecipes, type Recipe } from "./data";
 import { addDays } from "./format";
-import { mergeSources, type ShopLine, type Source } from "./ingredients";
+import { ingredientKey, mergeSources, type ShopLine, type Source } from "./ingredients";
 
 // ---------- Settings ----------
 
@@ -74,6 +74,11 @@ export type ShopItem = ShopLine & {
   staple: boolean;
   qty: number;
   product: Product | null;
+  /** Key the Walmart pick is remembered under (same as key, except for extras). */
+  productKey: string;
+  /** Set for an extra item that isn't for a dinner. */
+  extraId?: number;
+  addedBy?: number | null;
 };
 
 export type Product = { itemId: string; label: string; url: string; image: string; size: string };
@@ -100,14 +105,15 @@ export function shoppingList(weekStart: string): ShopItem[] {
   const d = db();
   const staples = new Set((d.prepare("SELECT key FROM pantry_staples").all() as { key: string }[]).map((r) => r.key));
   const state = new Map(
-    (d.prepare("SELECT key, have, qty, in_cart FROM shop_state WHERE week = ?").all(weekStart) as
+    // The newest ticks from the last week carry over as the 7-day window moves along day by day.
+    (d.prepare("SELECT key, have, qty, in_cart FROM shop_state WHERE week BETWEEN ? AND ? ORDER BY week").all(addDays(weekStart, -6), weekStart) as
       { key: string; have: number | null; qty: number | null; in_cart: number }[])
       .map((s) => [s.key, s]),
   );
   const products = new Map(
     (d.prepare("SELECT key, item_id, label, url, image, size FROM products").all() as ProductRow[]).map((p) => [p.key, toProduct(p)]),
   );
-  return lines.map((l) => {
+  const forDinners: ShopItem[] = lines.map((l) => {
     const s = state.get(l.key);
     const staple = staples.has(l.key);
     return {
@@ -117,11 +123,69 @@ export function shoppingList(weekStart: string): ShopItem[] {
       inCart: !!s?.in_cart,
       qty: s?.qty != null ? s.qty : l.packages,
       product: products.get(l.key) ?? null,
+      productKey: l.key,
     };
   });
+  return [...forDinners, ...extraItems(products)];
+}
+
+// ---------- Extras: things to buy that aren't for a dinner ----------
+
+const EXTRA = /^extra-(\d+)$/;
+type ExtraRow = { id: number; name: string; key: string; qty: number; in_cart: number; person_id: number | null };
+
+function extraItems(products: Map<string, Product>): ShopItem[] {
+  const d = db();
+  // Bought a few days ago: off the list.
+  d.prepare("DELETE FROM shop_extras WHERE in_cart = 1 AND cart_at < datetime('now', '-3 days')").run();
+  const rows = d.prepare("SELECT id, name, key, qty, in_cart, person_id FROM shop_extras ORDER BY id").all() as ExtraRow[];
+  return rows.map((r) => ({
+    key: `extra-${r.id}`,
+    name: r.name,
+    amounts: [],
+    packages: 1,
+    meals: [],
+    staple: false,
+    have: false,
+    inCart: !!r.in_cart,
+    qty: r.qty,
+    product: products.get(r.key) ?? null,
+    productKey: r.key,
+    extraId: r.id,
+    addedBy: r.person_id,
+  }));
+}
+
+/** Add an extra (or one more, if it's already on the list). Returns the key its Walmart pick is kept under. */
+export function addExtra(name: string, personId: number | null): string {
+  const key = ingredientKey(name) || name.toLowerCase();
+  const d = db();
+  const same = d.prepare("SELECT id FROM shop_extras WHERE key = ? AND in_cart = 0").get(key) as { id: number } | undefined;
+  if (same) d.prepare("UPDATE shop_extras SET qty = MIN(50, qty + 1) WHERE id = ?").run(same.id);
+  else d.prepare("INSERT INTO shop_extras (name, key, person_id) VALUES (?, ?, ?)").run(name, key, personId);
+  return key;
+}
+
+export function removeExtra(id: number) {
+  db().prepare("DELETE FROM shop_extras WHERE id = ?").run(id);
+}
+
+function extraId(key: string): number | null {
+  const m = key.match(EXTRA);
+  return m ? Number(m[1]) : null;
+}
+
+/** Before changing one tick, copy over this item's newest ticks from the last week so the other ones are kept. */
+function carryOver(week: string, key: string) {
+  db()
+    .prepare(`INSERT OR IGNORE INTO shop_state (week, key, have, qty, in_cart)
+      SELECT ?, key, have, qty, in_cart FROM shop_state WHERE key = ? AND week BETWEEN ? AND ? ORDER BY week DESC LIMIT 1`)
+    .run(week, key, addDays(week, -6), addDays(week, -1));
 }
 
 export function setHave(week: string, key: string, have: boolean) {
+  if (extraId(key) != null) return; // extras are removed instead
+  carryOver(week, key);
   db()
     .prepare(`INSERT INTO shop_state (week, key, have) VALUES (?, ?, ?)
       ON CONFLICT(week, key) DO UPDATE SET have = excluded.have`)
@@ -129,6 +193,12 @@ export function setHave(week: string, key: string, have: boolean) {
 }
 
 export function setInCart(week: string, key: string, inCart: boolean) {
+  const extra = extraId(key);
+  if (extra != null) {
+    db().prepare("UPDATE shop_extras SET in_cart = ?, cart_at = CASE WHEN ? THEN datetime('now') END WHERE id = ?").run(inCart ? 1 : 0, inCart ? 1 : 0, extra);
+    return;
+  }
+  carryOver(week, key);
   db()
     .prepare(`INSERT INTO shop_state (week, key, in_cart) VALUES (?, ?, ?)
       ON CONFLICT(week, key) DO UPDATE SET in_cart = excluded.in_cart`)
@@ -136,6 +206,12 @@ export function setInCart(week: string, key: string, inCart: boolean) {
 }
 
 export function setQty(week: string, key: string, qty: number) {
+  const extra = extraId(key);
+  if (extra != null) {
+    db().prepare("UPDATE shop_extras SET qty = ? WHERE id = ?").run(Math.max(1, Math.min(50, qty)), extra);
+    return;
+  }
+  carryOver(week, key);
   db()
     .prepare(`INSERT INTO shop_state (week, key, qty) VALUES (?, ?, ?)
       ON CONFLICT(week, key) DO UPDATE SET qty = excluded.qty`)

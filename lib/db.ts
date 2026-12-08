@@ -176,6 +176,24 @@ const MIGRATIONS: ((d: DatabaseSync) => void)[] = [
       );
     `);
   },
+
+  // 6: Extra things to buy that aren't for a dinner (chips, coffee beans…). They stay on the list until
+  //    removed, or until 3 days after they were ticked as in the cart. key matches products.key, so a
+  //    Walmart pick is remembered by name just like an ingredient's.
+  (d) => {
+    d.exec(`
+      CREATE TABLE shop_extras (
+        id INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        key TEXT NOT NULL,
+        qty INTEGER NOT NULL DEFAULT 1,
+        in_cart INTEGER NOT NULL DEFAULT 0,
+        cart_at TEXT,
+        person_id INTEGER REFERENCES people(id) ON DELETE SET NULL,
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+    `);
+  },
 ];
 
 function migrate(d: DatabaseSync) {

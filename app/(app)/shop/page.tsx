@@ -1,17 +1,18 @@
 import Link from "next/link";
 import { requirePerson } from "@/lib/auth";
-import { addDays, isIsoDate, today, weekLabel, weekStartOf } from "@/lib/format";
+import { addDays, isIsoDate, today, weekLabel } from "@/lib/format";
 import { getSetting, shoppingList, weekDays, type ShopItem } from "@/lib/plan";
 import { ingredientQuery, searchLink } from "@/lib/walmart";
 import { STOCK_LABEL, storeLookup, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
-import { inCartAction, qtyAction, toggleHaveAction } from "@/app/actions";
-import { Empty, Icon, ListGroup, btnBig, btnTextMuted, btnTonal, iconBtn, listItem, textLink } from "@/components/ui";
+import { listPeople } from "@/lib/data";
+import { addExtraAction, inCartAction, qtyAction, removeExtraAction, toggleHaveAction } from "@/app/actions";
+import { Empty, Icon, ListGroup, btnBig, btnTextMuted, btnTonal, iconBtn, input, listItem, textLink } from "@/components/ui";
 import { LinkSpinner, SubmitButton } from "@/components/Pending";
 
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   await requirePerson();
   const { week: w } = await searchParams;
-  const week = weekStartOf(isIsoDate(w) ? w : today());
+  const week = isIsoDate(w) ? w : today(); // first of the 7 days shown
   const meals = weekDays(week).filter((d) => d.meal);
   const items = shoppingList(week);
   const toGet = items.filter((i) => !i.have && !i.inCart);
@@ -20,6 +21,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const storeId = getSetting("walmart_store_id");
   const storeName = getSetting("walmart_store_name");
   const apiReady = walmartApiReady();
+  const people = listPeople();
+  const extras = items.filter((i) => i.extraId);
 
   // Live price and stock at our store for everything we've picked a Walmart item for.
   const live = apiReady
@@ -35,7 +38,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
       <input type="hidden" name="key" value={i.key} />
     </>
   );
-  const pickHref = (i: ShopItem) => `/shop/pick?key=${encodeURIComponent(i.key)}&week=${week}&name=${encodeURIComponent(i.name)}`;
+  const pickHref = (i: ShopItem) => `/shop/pick?key=${encodeURIComponent(i.productKey)}&week=${week}&name=${encodeURIComponent(i.name)}`;
 
   const walmartBit = (i: ShopItem) => {
     if (i.product) {
@@ -96,8 +99,14 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           <div className="min-w-0 flex-1">
             <p className={`type-title-m capitalize ${done ? "text-on-surface-variant line-through" : "text-on-surface"}`}>{i.name}</p>
             <p className="type-body-s text-on-surface-variant">
-              {i.amounts.length ? `${i.amounts.join(" + ")} · ` : ""}{i.meals.map((m) => m.title).join(", ")}
-              {i.staple ? " · pantry staple" : ""}
+              {i.extraId ? (
+                <>Extra{i.addedBy ? ` · added by ${people.find((p) => p.id === i.addedBy)?.name ?? "someone"}` : ""}</>
+              ) : (
+                <>
+                  {i.amounts.length ? `${i.amounts.join(" + ")} · ` : ""}{i.meals.map((m) => m.title).join(", ")}
+                  {i.staple ? " · pantry staple" : ""}
+                </>
+              )}
             </p>
           </div>
           {!done && (
@@ -119,7 +128,12 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
         {!done && i.product && walmartBit(i)}
         <div className={`flex flex-wrap items-center gap-1 ${i.have ? "" : "pl-7"}`}>
           {!done && !i.product && walmartBit(i)}
-          {!i.inCart && (
+          {i.extraId ? (
+            <form action={removeExtraAction}>
+              <input type="hidden" name="id" value={i.extraId} />
+              <SubmitButton className={btnTextMuted}>Remove</SubmitButton>
+            </form>
+          ) : !i.inCart && (
             <form action={toggleHaveAction}>
               {hidden(i)}
               <input type="hidden" name="have" value={i.have ? "0" : "1"} />
@@ -131,27 +145,42 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
     );
   };
 
+  // Anything that isn't for a dinner: chips, coffee beans, paper towels. Goes in the same Walmart cart.
+  const addBox = (
+    <form action={addExtraAction} id="extras" className="mt-4 scroll-mt-20 rounded-lg bg-surface-container-high p-3">
+      <input type="hidden" name="week" value={week} />
+      <label htmlFor="extra-name" className="mb-2 flex items-center gap-2 px-1 type-title-s text-on-surface"><Icon name="add_shopping_cart" size={20} /> Need anything else?</label>
+      <div className="flex gap-2">
+        <input id="extra-name" name="name" required maxLength={80} autoComplete="off" enterKeyHint="go" placeholder="Chips, coffee beans, paper towels…" className={`${input} min-w-0 flex-1`} />
+        <SubmitButton className={`${btnBig} shrink-0`}>Add</SubmitButton>
+      </div>
+      {apiReady && <p className="mt-2 px-1 type-body-s text-on-surface-variant">You’ll pick it at Walmart next, unless you have before.</p>}
+    </form>
+  );
+
   const summary = "state-layer flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-full px-2 type-title-s text-on-surface-variant [&::-webkit-details-marker]:hidden";
 
   return (
     <main>
       <div className="mt-2 mb-1 flex items-center justify-between">
-        <Link href={`/shop?week=${addDays(week, -7)}`} className={`${iconBtn} -ml-3`} aria-label="Previous week"><Icon name="chevron_left" /></Link>
+        <Link href={`/shop?week=${addDays(week, -7)}`} className={`${iconBtn} -ml-3`} aria-label="Earlier 7 days"><Icon name="chevron_left" /></Link>
         <div className="text-center">
           <h1 className="type-headline-s text-on-surface">Shopping</h1>
-          <p className="type-body-m text-on-surface-variant">{weekLabel(week)}</p>
+          <p className="type-body-m text-on-surface-variant">{week === today() ? "Next 7 days · " : ""}{weekLabel(week)}</p>
         </div>
-        <Link href={`/shop?week=${addDays(week, 7)}`} className={`${iconBtn} -mr-3`} aria-label="Next week"><Icon name="chevron_right" /></Link>
+        <Link href={`/shop?week=${addDays(week, 7)}`} className={`${iconBtn} -mr-3`} aria-label="Later 7 days"><Icon name="chevron_right" /></Link>
       </div>
 
-      {meals.length === 0 ? (
+      {meals.length === 0 && (
         <div className="mt-6">
-          <Empty icon="shopping_cart">No dinners planned this week. <Link href={`/plan?week=${week}`} className={textLink}>Plan some first</Link>.</Empty>
+          <Empty icon="shopping_cart">No dinners planned in these 7 days. <Link href={week === today() ? "/plan" : `/plan?week=${week}`} className={textLink}>Plan some</Link>, or add anything else you need below.</Empty>
         </div>
-      ) : (
+      )}
+
+      {items.length > 0 && (
         <>
           <p className="mt-2 type-body-m text-on-surface-variant">
-            For {meals.map((m) => m.meal!.recipe.title).join(", ")}.{" "}
+            {meals.length > 0 && <>For {meals.map((m) => m.meal!.recipe.title).join(", ")}{extras.length ? `, plus ${extras.length} extra${extras.length > 1 ? "s" : ""}` : ""}. </>}
             {apiReady
               ? <>Tap <b>Pick at Walmart</b> once per ingredient; the app remembers it. Prices and stock are for {storeName || `store #${storeId}`}.</>
               : <>Tap <b>Find at Walmart</b>, add it to the cart there, then tick it here.</>}
@@ -165,6 +194,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
               )}
             </div>
           )}
+
+          {addBox}
 
           <h2 className="mt-6 mb-2 type-title-m font-bold">To get ({toGet.length})</h2>
           <ListGroup>{toGet.map(row)}</ListGroup>
@@ -193,6 +224,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           )}
         </>
       )}
+
+      {items.length === 0 && addBox}
     </main>
   );
 }

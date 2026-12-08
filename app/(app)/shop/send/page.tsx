@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { requirePerson } from "@/lib/auth";
-import { isIsoDate, today, weekLabel, weekStartOf } from "@/lib/format";
+import { isIsoDate, today, weekLabel } from "@/lib/format";
 import { getSetting, shoppingList } from "@/lib/plan";
 import { cartLink } from "@/lib/walmart";
 import { Icon, backLink } from "@/components/ui";
@@ -12,7 +12,7 @@ const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export default async function SendPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
   await requirePerson();
   const { week: w } = await searchParams;
-  const week = weekStartOf(isIsoDate(w) ? w : today());
+  const week = isIsoDate(w) ? w : today();
   const toGet = shoppingList(week).filter((i) => !i.have && !i.inCart);
   const picked = toGet.filter((i) => i.product);
   const unpicked = toGet.filter((i) => !i.product);
@@ -29,7 +29,7 @@ export default async function SendPage({ searchParams }: { searchParams: Promise
   const count = picked.reduce((n, i) => n + i.qty, 0);
   const bullet = (i: (typeof toGet)[number]) => `• ${cap(i.name)}${i.qty > 1 ? ` × ${i.qty}` : ""}`;
 
-  const parts = [`Dinner groceries for ${weekLabel(week)}`];
+  const parts = [`Groceries for ${weekLabel(week)}`];
   if (cart) parts.push(`Tap to put ${count} item${count === 1 ? "" : "s"} in your Walmart cart:\n${cart}`);
   if (unpicked.length) parts.push(`${cart ? "Still to find" : "To get"} (${unpicked.length}):\n${unpicked.map(bullet).join("\n")}\n\nChecklist in Dinner Party: ${appUrl}`);
   const message = parts.join("\n\n");
@@ -38,7 +38,7 @@ export default async function SendPage({ searchParams }: { searchParams: Promise
     <main>
       <Link href={`/shop?week=${week}`} className={backLink}><Icon name="arrow_back" size={20} /> Shopping list</Link>
       <h1 className="mt-1 type-headline-m text-on-surface">Send to Walmart cart</h1>
-      <p className="mt-1 type-body-m text-on-surface-variant">Week of {weekLabel(week)} · {storeName || `store #${storeId}`}</p>
+      <p className="mt-1 type-body-m text-on-surface-variant">{week === today() ? "Next 7 days · " : ""}{weekLabel(week)} · {storeName || `store #${storeId}`}</p>
 
       {toGet.length === 0 ? (
         <p className="mt-5 flex gap-3 rounded-lg bg-gf-ok-container p-4 type-body-m text-on-gf-ok-container"><Icon name="check_circle" />Everything is in the cart or at home already.</p>
