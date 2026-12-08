@@ -3,7 +3,7 @@ import { requirePerson } from "@/lib/auth";
 import { isIsoDate } from "@/lib/format";
 import { getProduct, getSetting } from "@/lib/plan";
 import { ingredientQuery, searchLink } from "@/lib/walmart";
-import { STOCK_LABEL, searchProducts, storeLookup, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
+import { STOCK_LABEL, searchProducts, storeLookupDetailed, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
 import { forgetProductAction, pickProductAction } from "@/app/actions";
 import { Empty, Icon, ListGroup, backLink, btn, btnTextMuted, btnText, listItem } from "@/components/ui";
 import { LinkSpinner, SubmitButton, WalmartSearch } from "@/components/Pending";
@@ -68,7 +68,9 @@ export default async function PickProductPage({ searchParams }: Props) {
 
   const ready = walmartApiReady();
   const current = key ? getProduct(key) : null;
-  const currentLive = current ? (await storeLookup([current.itemId], storeId)).get(current.itemId) : undefined;
+  const currentLookup = current && ready ? await storeLookupDetailed([current.itemId], storeId) : null;
+  const currentLive = current ? currentLookup?.found.get(current.itemId) : undefined;
+  const currentGone = !!current && !!currentLookup?.missing.has(current.itemId);
   const results = ready && q ? await searchProducts(q, storeId) : null;
 
   const detail = (id: string) =>
@@ -94,7 +96,7 @@ export default async function PickProductPage({ searchParams }: Props) {
             item={
               currentLive
                 ? { ...currentLive, image: current.image || currentLive.image }
-                : { itemId: current.itemId, name: current.label, size: current.size, image: current.image, bigImage: "", price: null, stock: "unknown", servings: "", about: "" }
+                : { itemId: current.itemId, name: current.label, size: current.size, image: current.image, bigImage: "", price: null, stock: currentGone ? "out" : "unknown", servings: "", about: "" }
             }
             href={detail(current.itemId)}
           >
@@ -103,6 +105,11 @@ export default async function PickProductPage({ searchParams }: Props) {
               <SubmitButton className={`${btnTextMuted} -mr-2`}>Forget</SubmitButton>
             </form>
           </ProductCard></ListGroup>
+          {currentGone && (
+            <p className="mt-2 flex gap-1.5 type-body-m text-error">
+              <Icon name="warning" size={18} />Walmart can’t find this item right now, so it won’t go in the cart. Pick another below.
+            </p>
+          )}
         </section>
       )}
 

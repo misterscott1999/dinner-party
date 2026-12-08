@@ -3,7 +3,7 @@ import { requirePerson } from "@/lib/auth";
 import { addDays, isIsoDate, today, weekLabel } from "@/lib/format";
 import { getSetting, shoppingList, weekDays, type ShopItem } from "@/lib/plan";
 import { ingredientQuery, searchLink } from "@/lib/walmart";
-import { STOCK_LABEL, storeLookup, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
+import { STOCK_LABEL, storeLookupDetailed, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
 import { listPeople } from "@/lib/data";
 import { addExtraAction, inCartAction, qtyAction, removeExtraAction, toggleHaveAction } from "@/app/actions";
 import { Empty, Icon, ListGroup, btnBig, btnTextMuted, btnTonal, iconBtn, input, listItem, textLink } from "@/components/ui";
@@ -25,12 +25,15 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const extras = items.filter((i) => i.extraId);
 
   // Live price and stock at our store for everything we've picked a Walmart item for.
-  const live = apiReady
-    ? await storeLookup(toGet.concat(inCart).flatMap((i) => (i.product ? [i.product.itemId] : [])), storeId)
-    : new Map<string, WalmartItem>();
+  // "gone": Walmart says the picked item doesn't exist right now, so the cart link will skip it.
+  const { found: live, missing } = apiReady
+    ? await storeLookupDetailed(toGet.concat(inCart).flatMap((i) => (i.product ? [i.product.itemId] : [])), storeId)
+    : { found: new Map<string, WalmartItem>(), missing: new Set<string>() };
+  const gone = (i: ShopItem) => !!i.product && missing.has(i.product.itemId);
   const picked = toGet.filter((i) => i.product);
   const total = picked.reduce((sum, i) => sum + (live.get(i.product!.itemId)?.price ?? 0) * i.qty, 0);
   const outOfStock = picked.filter((i) => live.get(i.product!.itemId)?.stock === "out");
+  const goneItems = picked.filter(gone);
 
   const hidden = (i: ShopItem) => (
     <>
@@ -45,7 +48,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
       const l = live.get(i.product.itemId);
       const s = l ? STOCK_LABEL[l.stock] : null;
       return (
-        <Link href={pickHref(i)} className="state-layer mt-2 flex items-center gap-3 rounded-md bg-surface-container-high p-2 text-on-surface">
+        <Link href={pickHref(i)} className={`state-layer mt-2 flex items-center gap-3 rounded-md p-2 ${gone(i) ? "bg-error-container text-on-error-container" : "bg-surface-container-high text-on-surface"}`}>
           {i.product.image ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={i.product.image} alt="" className="h-12 w-12 shrink-0 rounded-sm bg-white object-contain" loading="lazy" />
@@ -59,6 +62,11 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
               {(l?.size || i.product.size) && <span className="type-body-s text-on-surface-variant">{l?.size || i.product.size}</span>}
               {s && <span className={`inline-flex h-5 items-center rounded-xs px-1.5 type-label-s ${s.cls}`}>{s.text}</span>}
             </span>
+            {gone(i) && (
+              <span className="mt-1 flex items-start gap-1 type-label-m">
+                <Icon name="warning" size={16} /> Walmart can’t find this item right now, so it won’t go in the cart. Tap to pick another.
+              </span>
+            )}
           </span>
           <span className="flex items-center gap-1 pr-1 type-label-l text-primary">Change <LinkSpinner /></span>
         </Link>
@@ -189,6 +197,9 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           {picked.length > 0 && (
             <div className="mt-3 rounded-lg bg-surface-container-high p-4 text-on-surface">
               <p className="type-body-m"><span className="type-title-m">{picked.length} of {toGet.length}</span> picked · about <span className="type-title-m">${total.toFixed(2)}</span> at our Walmart</p>
+              {goneItems.length > 0 && (
+                <p className="mt-1 flex gap-1.5 type-body-m text-error"><Icon name="warning" size={18} />Walmart can’t find: {goneItems.map((i) => i.name).join(", ")}. {goneItems.length > 1 ? "They" : "It"} won’t go in the cart; tap to pick something else.</p>
+              )}
               {outOfStock.length > 0 && (
                 <p className="mt-1 flex gap-1.5 type-body-m text-error"><Icon name="warning" size={18} />Out at our store: {outOfStock.map((i) => i.name).join(", ")}. Tap one to pick something else.</p>
               )}
@@ -204,7 +215,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
           {toGet.length > 0 && (
             <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 mt-5">
               <Link href={`/shop/send?week=${week}`} className={`${btnBig} w-full shadow-elev-3`}>
-                <Icon name="add_shopping_cart" /> Send to Walmart cart{picked.length ? ` · ${picked.length} ready` : ""} <LinkSpinner className="h-4 w-4" />
+                <Icon name="add_shopping_cart" /> Send to Walmart cart{picked.length > goneItems.length ? ` · ${picked.length - goneItems.length} ready` : ""} <LinkSpinner className="h-4 w-4" />
               </Link>
             </div>
           )}

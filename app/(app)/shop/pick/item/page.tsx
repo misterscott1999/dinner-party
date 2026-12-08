@@ -2,7 +2,7 @@ import Link from "next/link";
 import { requirePerson } from "@/lib/auth";
 import { isIsoDate } from "@/lib/format";
 import { getProduct, getSetting } from "@/lib/plan";
-import { STOCK_LABEL, storeLookup, walmartApiReady } from "@/lib/walmart-api";
+import { STOCK_LABEL, storeLookupDetailed, walmartApiReady } from "@/lib/walmart-api";
 import { pickProductAction } from "@/app/actions";
 import { Empty, Icon, backLink, btnBig, btnGhost } from "@/components/ui";
 import { LinkSpinner, SubmitButton } from "@/components/Pending";
@@ -22,7 +22,9 @@ export default async function PickItemPage({ searchParams }: Props) {
   const storeName = getSetting("walmart_store_name");
   const back = `/shop/pick?${new URLSearchParams({ key, week, name, q }).toString()}`;
 
-  const item = id && walmartApiReady() ? (await storeLookup([id], storeId)).get(id) : undefined;
+  const looked = id && walmartApiReady() ? await storeLookupDetailed([id], storeId) : null;
+  const item = looked?.found.get(id);
+  const gone = !!looked?.missing.has(id);
   const isOurs = !!key && getProduct(key)?.itemId === id;
 
   return (
@@ -31,7 +33,11 @@ export default async function PickItemPage({ searchParams }: Props) {
 
       {!item ? (
         <div className="mt-4">
-          <Empty icon="warning">Couldn’t load that item from Walmart just now.</Empty>
+          <Empty icon="warning">
+            {gone
+              ? "Walmart can’t find this item right now (it may be sold out or no longer sold), so it won’t go in the cart. Go back and pick another."
+              : "Couldn’t load that item from Walmart just now."}
+          </Empty>
         </div>
       ) : (
         <>

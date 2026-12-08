@@ -4,6 +4,7 @@ import { requirePerson } from "@/lib/auth";
 import { isIsoDate, today, weekLabel } from "@/lib/format";
 import { getSetting, shoppingList } from "@/lib/plan";
 import { cartLink } from "@/lib/walmart";
+import { storeLookupDetailed, walmartApiReady } from "@/lib/walmart-api";
 import { Icon, backLink } from "@/components/ui";
 import ShareLink from "./ShareLink";
 
@@ -14,10 +15,15 @@ export default async function SendPage({ searchParams }: { searchParams: Promise
   const { week: w } = await searchParams;
   const week = isIsoDate(w) ? w : today();
   const toGet = shoppingList(week).filter((i) => !i.have && !i.inCart);
-  const picked = toGet.filter((i) => i.product);
-  const unpicked = toGet.filter((i) => !i.product);
   const storeId = getSetting("walmart_store_id");
   const storeName = getSetting("walmart_store_name");
+  // Picks Walmart can't find right now would be skipped by the cart link without a word: list them to find instead.
+  const { missing } = walmartApiReady()
+    ? await storeLookupDetailed(toGet.flatMap((i) => (i.product ? [i.product.itemId] : [])), storeId)
+    : { missing: new Set<string>() };
+  const gone = toGet.filter((i) => i.product && missing.has(i.product.itemId));
+  const picked = toGet.filter((i) => i.product && !missing.has(i.product.itemId));
+  const unpicked = toGet.filter((i) => !picked.includes(i));
 
   // Link back to this app's checklist, on whatever address this phone used (home Wi-Fi or the Tailscale address).
   const h = await headers();
@@ -44,6 +50,15 @@ export default async function SendPage({ searchParams }: { searchParams: Promise
         <p className="mt-5 flex gap-3 rounded-lg bg-gf-ok-container p-4 type-body-m text-on-gf-ok-container"><Icon name="check_circle" />Everything is in the cart or at home already.</p>
       ) : (
         <div className="mt-5 rounded-xl bg-surface-container-lowest p-5">
+          {gone.length > 0 && (
+            <div className="mb-4 flex gap-2 rounded-md bg-error-container p-3 type-body-m text-on-error-container">
+              <Icon name="warning" size={20} />
+              <p>
+                Walmart can’t find {gone.map((i) => i.product!.label).join(", ")} right now, so {gone.length > 1 ? "they’re" : "it’s"} left out of the cart link and listed below to find instead.{" "}
+                <Link href={`/shop?week=${week}`} className="underline">Pick another</Link>
+              </p>
+            </div>
+          )}
           {cart ? (
             <>
               <p className="type-title-m text-on-surface">{count} item{count === 1 ? " goes" : "s go"} straight into a Walmart cart</p>

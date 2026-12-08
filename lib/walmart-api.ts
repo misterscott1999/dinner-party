@@ -52,11 +52,18 @@ async function getJson<T>(url: string, ttlMs: number): Promise<T | null> {
   if (!c) return null;
   try {
     const res = await fetch(url, { headers: signedHeaders(c), signal: AbortSignal.timeout(8000) });
-    if (!res.ok) {
-      console.error(`[walmart] ${res.status} for ${url.replace(BASE, "")}`);
-      return null;
+    let data: T;
+    if (res.ok) {
+      data = (await res.json()) as T;
+    } else {
+      // "Results not found" (code 6001) is a real answer: none of those items exist on Walmart right now.
+      const body = (await res.json().catch(() => null)) as { errors?: { code?: number }[] } | null;
+      if (res.status !== 400 || !body?.errors?.some((e) => e.code === 6001)) {
+        console.error(`[walmart] ${res.status} for ${url.replace(BASE, "")}`);
+        return null;
+      }
+      data = { items: [] } as T;
     }
-    const data = (await res.json()) as T;
     cache.set(url, { until: Date.now() + ttlMs, data });
     if (cache.size > 500) cache.delete(cache.keys().next().value!);
     return data;
@@ -162,15 +169,27 @@ function toItem(r: RawItem): WalmartItem {
 
 /** Price and stock for up to many items at one store (Walmart allows 20 ids per call). */
 export async function storeLookup(itemIds: string[], storeId: string): Promise<Map<string, WalmartItem>> {
+  return (await storeLookupDetailed(itemIds, storeId)).found;
+}
+
+/**
+ * Like storeLookup, plus `missing`: ids Walmart answered for but didn't return. Those can't be bought right
+ * now, and Walmart's add-to-cart link silently skips them (its search can still list them for a while).
+ * Ids in a request that failed (network, Walmart down) are in neither, so we never warn on a guess.
+ */
+export async function storeLookupDetailed(itemIds: string[], storeId: string): Promise<{ found: Map<string, WalmartItem>; missing: Set<string> }> {
   const ids = [...new Set(itemIds.filter((id) => /^\d{5,15}$/.test(id)))];
-  const out = new Map<string, WalmartItem>();
+  const found = new Map<string, WalmartItem>();
+  const missing = new Set<string>();
   const store = /^\d+$/.test(storeId) ? `&storeId=${storeId}` : "";
   for (let i = 0; i < ids.length; i += 20) {
-    const chunk = ids.slice(i, i + 20).join(",");
-    const data = await getJson<{ items?: RawItem[] }>(`${BASE}/items?ids=${chunk}${store}`, 30 * 60 * 1000);
-    for (const r of data?.items ?? []) out.set(String(r.itemId), toItem(r));
+    const chunk = ids.slice(i, i + 20);
+    const data = await getJson<{ items?: RawItem[] }>(`${BASE}/items?ids=${chunk.join(",")}${store}`, 30 * 60 * 1000);
+    if (!data) continue;
+    for (const r of data.items ?? []) found.set(String(r.itemId), toItem(r));
+    for (const id of chunk) if (!found.has(id)) missing.add(id);
   }
-  return out;
+  return { found, missing };
 }
 
 /** Search the Walmart catalog, then fill in our store's price and stock. In-stock items first. */
@@ -180,12 +199,14 @@ export async function searchProducts(query: string, storeId: string): Promise<Wa
   const data = await getJson<{ items?: RawItem[] }>(`${BASE}/search?query=${encodeURIComponent(q)}&numItems=15`, 60 * 60 * 1000);
   if (!data) return null;
   const found = (data.items ?? []).map(toItem);
-  const local = await storeLookup(found.map((i) => i.itemId), storeId);
+  const { found: local, missing } = await storeLookupDetailed(found.map((i) => i.itemId), storeId);
   const rank: Record<Stock, number> = { in: 0, low: 1, unknown: 2, out: 3 };
   return found
     .map((i) => {
       const l = local.get(i.itemId);
-      return l ? { ...i, price: l.price ?? i.price, stock: l.stock, servings: i.servings || l.servings } : { ...i, stock: "unknown" as Stock };
+      if (l) return { ...i, price: l.price ?? i.price, stock: l.stock, servings: i.servings || l.servings };
+      // Search still lists some items Walmart can't sell right now; the cart link would skip them.
+      return { ...i, stock: (missing.has(i.itemId) ? "out" : "unknown") as Stock };
     })
     .map((i, n) => ({ i, n }))
     .sort((a, b) => rank[a.i.stock] - rank[b.i.stock] || a.n - b.n)
