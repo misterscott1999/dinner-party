@@ -1,12 +1,12 @@
 import Link from "next/link";
 import { requirePerson } from "@/lib/auth";
-import { addDays, isIsoDate, today, weekLabel } from "@/lib/format";
+import { addDays, dayLabel, isIsoDate, today, weekLabel } from "@/lib/format";
 import { getSetting, shoppingList, weekDays, type ShopItem } from "@/lib/plan";
 import { ingredientQuery, searchLink } from "@/lib/walmart";
 import { STOCK_LABEL, storeLookupDetailed, walmartApiReady, type WalmartItem } from "@/lib/walmart-api";
 import { listPeople } from "@/lib/data";
-import { addExtraAction, inCartAction, qtyAction, removeExtraAction, toggleHaveAction } from "@/app/actions";
-import { Empty, Icon, ListGroup, btnBig, btnTextMuted, btnTonal, iconBtn, input, listItem, textLink } from "@/components/ui";
+import { addExtraAction, dinnerBoughtAction, inCartAction, qtyAction, removeExtraAction, toggleHaveAction } from "@/app/actions";
+import { Empty, Icon, ListGroup, btnBig, btnText, btnTextMuted, btnTonal, iconBtn, input, listItem, textLink } from "@/components/ui";
 import { LinkSpinner, SubmitButton } from "@/components/Pending";
 
 export default async function ShopPage({ searchParams }: { searchParams: Promise<{ week?: string }> }) {
@@ -22,7 +22,11 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const storeName = getSetting("walmart_store_name");
   const apiReady = walmartApiReady();
   const people = listPeople();
-  const extras = items.filter((i) => i.extraId);
+  const dinners = meals.map(({ date, meal }) => {
+    const left = toGet.filter((i) => i.meals.some((m) => m.date === date)).length;
+    const got = inCart.some((i) => i.meals.some((m) => m.date === date));
+    return { date, title: meal!.recipe.title, left, got };
+  });
 
   // Live price and stock at our store for everything we've picked a Walmart item for.
   // "gone": Walmart says the picked item doesn't exist right now, so the cart link will skip it.
@@ -86,7 +90,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
   const row = (i: ShopItem) => {
     const done = i.have || i.inCart;
     return (
-      <div key={i.key} id={i.key} className={`${listItem} flex-col gap-1 ${done ? "opacity-70" : ""}`}>
+      <div key={i.key} id={i.inCart ? undefined : i.key} className={`${listItem} flex-col gap-1 ${done ? "opacity-70" : ""}`}>
         <div className="flex items-start gap-2">
           {!i.have && (
             <form action={inCartAction} className="-my-2 -ml-3">
@@ -95,8 +99,8 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
               {/* M3 checkbox: 18dp box in a 48dp target */}
               <SubmitButton
                 className="state-layer flex h-12 w-12 items-center justify-center rounded-full text-primary"
-                aria-label={i.inCart ? `Take ${i.name} out of the cart list` : `${i.name} is in the cart`}
-                title={i.inCart ? "In the cart" : "Tap once it’s in the Walmart cart"}
+                aria-label={i.inCart ? `Put ${i.name} back on the list` : `${i.name} is bought or in the cart`}
+                title={i.inCart ? "Bought" : "Tap once it’s in the cart or bought"}
               >
                 <span className={`flex h-[18px] w-[18px] items-center justify-center rounded-[2px] ${i.inCart ? "bg-primary text-on-primary" : "border-2 border-on-surface-variant"}`}>
                   {i.inCart && <Icon name="check" size={16} className="font-bold" />}
@@ -188,11 +192,35 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
       {items.length > 0 && (
         <>
           <p className="mt-2 type-body-m text-on-surface-variant">
-            {meals.length > 0 && <>For {meals.map((m) => m.meal!.recipe.title).join(", ")}{extras.length ? `, plus ${extras.length} extra${extras.length > 1 ? "s" : ""}` : ""}. </>}
             {apiReady
               ? <>Tap <b>Pick at Walmart</b> once per ingredient; the app remembers it. Prices and stock are for {storeName || `store #${storeId}`}.</>
               : <>Tap <b>Find at Walmart</b>, add it to the cart there, then tick it here.</>}
           </p>
+
+          {dinners.length > 0 && (
+            <ListGroup className="mt-3">
+              {dinners.map((m) => {
+                const done = m.left === 0;
+                return (
+                  <div key={m.date} className={`${listItem} items-center gap-3 py-2`}>
+                    <Icon name={done ? "check_circle" : "restaurant"} className={done ? "text-primary" : "text-on-surface-variant"} fill={done} />
+                    <div className="min-w-0 flex-1">
+                      <p className={`line-clamp-1 type-title-s ${done ? "text-on-surface-variant" : "text-on-surface"}`}>{m.title}</p>
+                      <p className="type-body-s text-on-surface-variant">
+                        {m.date === today() ? "Tonight" : m.date === addDays(today(), 1) ? "Tomorrow" : dayLabel(m.date).weekday} · {done ? "bought" : m.got ? `${m.left} still to get` : `${m.left} to get`}
+                      </p>
+                    </div>
+                    <form action={dinnerBoughtAction}>
+                      <input type="hidden" name="week" value={week} />
+                      <input type="hidden" name="date" value={m.date} />
+                      <input type="hidden" name="bought" value={done ? "0" : "1"} />
+                      <SubmitButton className={done ? btnTextMuted : btnText}>{done ? "Put back on list" : "Already bought"}</SubmitButton>
+                    </form>
+                  </div>
+                );
+              })}
+            </ListGroup>
+          )}
 
           {picked.length > 0 && (
             <div className="mt-3 rounded-lg bg-surface-container-high p-4 text-on-surface">
@@ -210,7 +238,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
 
           <h2 className="mt-6 mb-2 type-title-m font-bold">To get ({toGet.length})</h2>
           <ListGroup>{toGet.map(row)}</ListGroup>
-          {toGet.length === 0 && <Empty icon="check_circle">{inCart.length ? "All in the cart. Time to check out!" : "We have everything!"}</Empty>}
+          {toGet.length === 0 && <Empty icon="check_circle">{inCart.length ? "Everything’s bought or in the cart." : "We have everything!"}</Empty>}
 
           {toGet.length > 0 && (
             <div className="sticky bottom-[calc(env(safe-area-inset-bottom)+5rem)] z-10 mt-5">
@@ -222,7 +250,7 @@ export default async function ShopPage({ searchParams }: { searchParams: Promise
 
           {inCart.length > 0 && (
             <details className="mt-6" open={toGet.length === 0}>
-              <summary className={summary}><Icon name="check_circle" size={20} /> In the cart ({inCart.length})</summary>
+              <summary className={summary}><Icon name="check_circle" size={20} /> Bought or in the cart ({inCart.length})</summary>
               <ListGroup className="mt-2">{inCart.map(row)}</ListGroup>
             </details>
           )}

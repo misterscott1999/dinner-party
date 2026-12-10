@@ -1,7 +1,7 @@
 import { db } from "./db";
 import { listRecipes, type Recipe } from "./data";
 import { addDays } from "./format";
-import { ingredientKey, mergeSources, type ShopLine, type Source } from "./ingredients";
+import { ingredientKey, mergeSources, parseIngredient, type ShopLine, type Source } from "./ingredients";
 
 // ---------- Settings ----------
 
@@ -89,8 +89,11 @@ export function servingsOf(r: Recipe) {
   return r.servings && r.servings > 0 ? r.servings : r.kind === "combo" ? 5 : 4;
 }
 
-export function shoppingList(weekStart: string): ShopItem[] {
-  const sources: Source[] = [];
+type MealSource = Source & { recipeId: number; key: string };
+
+/** Every ingredient line of the dinners in these 7 days, with its key. */
+function mealSources(weekStart: string): MealSource[] {
+  const out: MealSource[] = [];
   for (const day of weekDays(weekStart)) {
     if (!day.meal) continue;
     const r = day.meal.recipe;
@@ -98,10 +101,31 @@ export function shoppingList(weekStart: string): ShopItem[] {
     const lines = r.kind === "combo" ? r.components : r.ingredients;
     for (const text of lines) {
       if (/^—.*—$/.test(text)) continue; // section headings
-      sources.push({ kind: r.kind, text, factor, mealTitle: r.title, date: day.date });
+      out.push({ kind: r.kind, text, factor, mealTitle: r.title, date: day.date, recipeId: r.id, key: parseIngredient(text).key });
     }
   }
-  const lines = mergeSources(sources);
+  return out;
+}
+
+const boughtId = (date: string, recipeId: number, key: string) => `${date}|${recipeId}|${key}`;
+
+function boughtIn(weekStart: string): Set<string> {
+  const rows = db()
+    .prepare("SELECT date, recipe_id, key FROM shopped WHERE date BETWEEN ? AND ?")
+    .all(weekStart, addDays(weekStart, 6)) as { date: string; recipe_id: number; key: string }[];
+  return new Set(rows.map((r) => boughtId(r.date, r.recipe_id, r.key)));
+}
+
+/**
+ * The list splits each ingredient by dinner: the part for dinners already shopped for is "in the cart",
+ * the rest still needs getting. So a new dinner that also needs onions puts onions back on the list.
+ */
+export function shoppingList(weekStart: string): ShopItem[] {
+  const sources = mealSources(weekStart);
+  const bought = boughtIn(weekStart);
+  const isBought = (s: MealSource) => bought.has(boughtId(s.date, s.recipeId, s.key));
+  const lines = mergeSources(sources.filter((s) => !isBought(s)));
+  const boughtLines = mergeSources(sources.filter(isBought));
   const d = db();
   const staples = new Set((d.prepare("SELECT key FROM pantry_staples").all() as { key: string }[]).map((r) => r.key));
   const state = new Map(
@@ -113,20 +137,24 @@ export function shoppingList(weekStart: string): ShopItem[] {
   const products = new Map(
     (d.prepare("SELECT key, item_id, label, url, image, size FROM products").all() as ProductRow[]).map((p) => [p.key, toProduct(p)]),
   );
-  const forDinners: ShopItem[] = lines.map((l) => {
+  const item = (l: ShopLine, inCart: boolean): ShopItem => {
     const s = state.get(l.key);
     const staple = staples.has(l.key);
     return {
       ...l,
       staple,
       have: s?.have != null ? !!s.have : staple,
-      inCart: !!s?.in_cart,
-      qty: s?.qty != null ? s.qty : l.packages,
+      inCart,
+      qty: !inCart && s?.qty != null ? s.qty : l.packages,
       product: products.get(l.key) ?? null,
       productKey: l.key,
     };
-  });
-  return [...forDinners, ...extraItems(products)];
+  };
+  const needed = lines.map((l) => item(l, false));
+  const neededKeys = new Set(lines.map((l) => l.key));
+  // Something we have at home shows once, even if it's also been bought for another dinner.
+  const inCart = boughtLines.map((l) => item(l, true)).filter((i) => !(i.have && neededKeys.has(i.key)));
+  return [...needed, ...inCart, ...extraItems(products)];
 }
 
 // ---------- Extras: things to buy that aren't for a dinner ----------
@@ -198,11 +226,58 @@ export function setInCart(week: string, key: string, inCart: boolean) {
     db().prepare("UPDATE shop_extras SET in_cart = ?, cart_at = CASE WHEN ? THEN datetime('now') END WHERE id = ?").run(inCart ? 1 : 0, inCart ? 1 : 0, extra);
     return;
   }
-  carryOver(week, key);
+  if (inCart) markBought(week, (s) => s.key === key);
+  else unmarkBought(week, key);
+}
+
+/**
+ * Record what's been bought: the matching ingredient lines of the dinners in these 7 days.
+ * A changed amount ("get 2") was for this shop, so it's cleared for next time.
+ */
+function markBought(week: string, which: (s: MealSource) => boolean, at = sqlNow()) {
+  const d = db();
+  const add = d.prepare("INSERT OR IGNORE INTO shopped (date, recipe_id, key, at) VALUES (?, ?, ?, ?)");
+  const keys = new Set<string>();
+  for (const s of mealSources(week).filter(which)) {
+    add.run(s.date, s.recipeId, s.key, at);
+    keys.add(s.key);
+  }
+  for (const key of keys) {
+    carryOver(week, key);
+    d.prepare("UPDATE shop_state SET qty = NULL, in_cart = 0 WHERE week = ? AND key = ?").run(week, key);
+  }
+  d.prepare("DELETE FROM shopped WHERE date < ?").run(addDays(week, -60));
+}
+
+function unmarkBought(week: string, key?: string) {
   db()
-    .prepare(`INSERT INTO shop_state (week, key, in_cart) VALUES (?, ?, ?)
-      ON CONFLICT(week, key) DO UPDATE SET in_cart = excluded.in_cart`)
-    .run(week, key, inCart ? 1 : 0);
+    .prepare("DELETE FROM shopped WHERE date BETWEEN ? AND ? AND (? IS NULL OR key = ?)")
+    .run(week, addDays(week, 6), key ?? null, key ?? null);
+}
+
+const sqlNow = () => new Date().toISOString().slice(0, 19).replace("T", " ");
+
+/** Everything for one dinner is bought (or put back on the list). */
+export function setDinnerBought(week: string, date: string, bought: boolean) {
+  if (bought) markBought(week, (s) => s.date === date);
+  else db().prepare("DELETE FROM shopped WHERE date = ?").run(date);
+}
+
+/** The cart link went to Walmart: these items are bought. Returns a stamp that undoes just this. */
+export function markSent(week: string, keys: string[]): string {
+  const at = sqlNow();
+  const set = new Set(keys);
+  for (const key of set) if (extraId(key) != null) setInCart(week, key, true);
+  markBought(week, (s) => set.has(s.key), at);
+  return at;
+}
+
+export function undoSent(week: string, keys: string[], at: string) {
+  const d = db();
+  for (const key of new Set(keys)) {
+    if (extraId(key) != null) setInCart(week, key, false);
+    else d.prepare("DELETE FROM shopped WHERE key = ? AND at = ? AND date BETWEEN ? AND ?").run(key, at, week, addDays(week, 6));
+  }
 }
 
 export function setQty(week: string, key: string, qty: number) {

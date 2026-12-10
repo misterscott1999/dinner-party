@@ -194,6 +194,19 @@ const MIGRATIONS: ((d: DatabaseSync) => void)[] = [
       );
     `);
   },
+  // 7: What's already been bought, per dinner. A row means this ingredient for the dinner on this date
+  //    went in a cart (or was ticked), so it leaves the list; another dinner that needs it still adds it.
+  (d) => {
+    d.exec(`
+      CREATE TABLE shopped (
+        date TEXT NOT NULL,
+        recipe_id INTEGER NOT NULL,
+        key TEXT NOT NULL,
+        at TEXT NOT NULL DEFAULT (datetime('now')),
+        PRIMARY KEY (date, recipe_id, key)
+      );
+    `);
+  },
 ];
 
 function migrate(d: DatabaseSync) {

@@ -87,7 +87,18 @@ export default async function SendPage({ searchParams }: { searchParams: Promise
             </div>
           )}
 
-          <ShareLink message={message} openUrl={cart ?? appUrl} openLabel={cart ? "Add to my Walmart cart" : "Open the list"} openIsCart={!!cart} />
+          <ShareLink
+            message={message}
+            openUrl={cart ?? appUrl}
+            openLabel={cart ? "Add to my Walmart cart" : "Open the list"}
+            openIsCart={!!cart}
+            sent={cart ? { week, keys: picked.map((i) => i.key) } : undefined}
+          />
+          {cart && (
+            <p className="mt-3 type-body-s text-on-surface-variant">
+              Once the link is opened or shared, those items come off the shopping list, so only new dinners show up next time.
+            </p>
+          )}
         </div>
       )}
     </main>

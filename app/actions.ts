@@ -21,7 +21,7 @@ import { backupNow } from "@/lib/backup";
 import { PROTEINS, STARCHES, VEGGIES } from "@/lib/taxonomy";
 import {
   addExtra, changeHeadcount, defaultHeadcount, getProduct, removeExtra, removeMeal, removeProduct, saveProduct, setHave, setInCart,
-  setMeal, setQty, setSetting,
+  markSent, setDinnerBought, setMeal, setQty, setSetting, undoSent,
 } from "@/lib/plan";
 import { walmartApiReady } from "@/lib/walmart-api";
 
@@ -470,4 +470,31 @@ export async function saveCookNoteAction(input: { recipeId: number; text: string
   appendRecipeNote(id, `Tip from Claude (${day}, asked by ${me.name}):\n${note}`);
   revalidatePath(`/r/${id}`);
   return { ok: true };
+}
+
+// ---------- Shop: what's already bought ----------
+
+/** "Already bought for this dinner" on the Shop page, or putting it back on the list. */
+export async function dinnerBoughtAction(form: FormData) {
+  await requirePerson();
+  const week = str(form, "week");
+  const date = str(form, "date");
+  if (isIsoDate(week) && isIsoDate(date)) setDinnerBought(week, date, str(form, "bought") === "1");
+  revalidatePath("/shop");
+}
+
+const keyList = (v: unknown) =>
+  (Array.isArray(v) ? v : []).filter((k): k is string => typeof k === "string" && k.length > 0 && k.length <= 120).slice(0, 200);
+
+/** The cart link was opened or shared: what was in it leaves the list. Returns a stamp for undo. */
+export async function sentToCartAction(input: { week: string; keys: string[] }): Promise<{ at: string } | { error: string }> {
+  await requirePerson();
+  if (!isIsoDate(input?.week)) return { error: "bad week" };
+  const at = markSent(input.week, keyList(input.keys));
+  return { at };
+}
+
+export async function undoSentAction(input: { week: string; keys: string[]; at: string }) {
+  await requirePerson();
+  if (isIsoDate(input?.week) && typeof input.at === "string") undoSent(input.week, keyList(input.keys), input.at);
 }
