@@ -1,6 +1,3 @@
-<img width="1179" height="2556" alt="IMG_1119" src="https://github.com/user-attachments/assets/07a552ea-756c-41f6-abad-a0a818910742" />
-<img width="1179" height="2556" alt="IMG_1118" src="https://github.com/user-attachments/assets/aa0b44d1-9a1b-4bc6-8bf7-8ebc0981d236" />
-<img width="1179" height="2556" alt="IMG_1117" src="https://github.com/user-attachments/assets/5481d3bf-0730-4e4a-997c-61ccea7bd915" />
 # Dinner Party
 
 A family dinner app: recipes, "shortcut suppers" (dinners put together from store-bought shortcuts; called combos in the code), wish lists, a weekly planner with guest counts, a Walmart shopping list that drops into anyone’s Walmart cart, and after-dinner reviews.
@@ -15,8 +12,6 @@ A family dinner app: recipes, "shortcut suppers" (dinners put together from stor
 <img width="250" alt="IMG_1117" src="https://github.com/user-attachments/assets/301ae9c4-614b-4b7a-bb2c-9b495d167441" />
 <img width="250" alt="IMG_1118" src="https://github.com/user-attachments/assets/83d6178f-3e74-45a2-baa9-b32350e3cb19" />
 <img width="250" alt="IMG_1119" src="https://github.com/user-attachments/assets/ac5b90cb-bd88-4acf-9d2e-d867dac566dd" />
-
-
 
 
 It runs on this computer. Open it in a phone's browser and "Add to Home Screen" to install it like an app:
