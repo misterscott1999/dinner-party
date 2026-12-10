@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { scaleLine } from "@/lib/ingredients";
+import CookChat from "./CookChat";
 import { Icon, btnBig, btnTonalBig } from "./ui";
 
 export type CookStep = { text: string; section: string };
@@ -67,6 +68,7 @@ export default function CookMode({ id, title, ingredients, scalable, servings, h
   const [voiceNote, setVoiceNote] = useState("");
   const [timer, setTimer] = useState<Timer | null>(null);
   const [now, setNow] = useState(0);
+  const [chatOpen, setChatOpen] = useState(false);
   const canListen = useSyncExternalStore(noSubscribe, () => !!recognitionCtor(), () => false);
   const audio = useRef<AudioContext | null>(null);
   const command = useRef<(heard: string) => void>(() => {});
@@ -238,6 +240,7 @@ export default function CookMode({ id, title, ingredients, scalable, servings, h
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLElement && e.target.closest("input, textarea, [role=dialog]")) return; // typing a question
       if (e.key === "ArrowRight" || e.key === " ") command.current("next");
       else if (e.key === "ArrowLeft") command.current("back");
       else return;
@@ -274,6 +277,7 @@ export default function CookMode({ id, title, ingredients, scalable, servings, h
   );
 
   return (
+    <>
     <div
       className="fixed inset-0 flex flex-col bg-surface text-on-surface"
       onTouchStart={(e) => (swipe.current = { x: e.touches[0].clientX, y: e.touches[0].clientY })}
@@ -297,6 +301,9 @@ export default function CookMode({ id, title, ingredients, scalable, servings, h
               {awake === true && " · screen stays on"}
             </p>
           </div>
+          <button type="button" className={topBtn} onClick={() => { setListening(false); setChatOpen(true); }} aria-label="Ask Claude about this recipe">
+            <Icon name="auto_awesome" className="text-primary" />
+          </button>
           <button type="button" className={topBtn} onClick={() => speak(textFor(pos))} aria-label="Read this aloud">
             <Icon name="volume_up" />
           </button>
@@ -412,5 +419,9 @@ export default function CookMode({ id, title, ingredients, scalable, servings, h
         </nav>
       )}
     </div>
+    {chatOpen && (
+      <CookChat recipeId={id} title={title} count={count} step={pos} onClose={() => setChatOpen(false)} onSpeak={speak} />
+    )}
+    </>
   );
 }

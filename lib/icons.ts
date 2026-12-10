@@ -9,6 +9,7 @@ export const ICONS = [
   "auto_awesome",
   "block",
   "bolt",
+  "bookmark_add",
   "build",
   "calendar_month",
   "celebration",

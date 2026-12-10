@@ -231,6 +231,13 @@ export function updateRecipe(id: number, r: RecipeInput) {
     .run(...recipeValues(r), id);
 }
 
+/** Add a paragraph to the end of a recipe's Notes. */
+export function appendRecipeNote(id: number, note: string) {
+  db()
+    .prepare("UPDATE recipes SET description = CASE WHEN TRIM(description) = '' THEN ? ELSE description || char(10) || char(10) || ? END WHERE id = ?")
+    .run(note, note, id);
+}
+
 export function deleteRecipe(id: number) {
   db().prepare("DELETE FROM recipes WHERE id = ?").run(id);
 }

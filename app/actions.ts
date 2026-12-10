@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { requireAuth, requirePerson, setPersonCookie, signOut, tryLogin } from "@/lib/auth";
 import {
-  addReview, createRecipe, deleteRecipe, findBySourceUrl, getPerson, getRecipe, listPeople, toggleMark,
+  addReview, appendRecipeNote, createRecipe, deleteRecipe, findBySourceUrl, getPerson, getRecipe, listPeople, toggleMark,
   updatePerson, updateRecipe, type Bucket, type Kind, type RecipeInput,
 } from "@/lib/data";
 import { guessTags } from "@/lib/taxonomy";
@@ -14,6 +14,7 @@ import { importFromUrl, parseUrl, type RecipeDraft } from "@/lib/importer";
 import { isIsoDate, planHref, today } from "@/lib/format";
 import { ClaudeError, claudeReady, type ClaudeImage } from "@/lib/claude";
 import { extractRecipe } from "@/lib/extract";
+import { askCookHelp, type ChatTurn } from "@/lib/cookhelp";
 import { SpoonacularError, getRecipeInfo } from "@/lib/spoonacular";
 import { addSuggestion, buildCombos, moreLikeThis, skipSuggestion, startMoreLikeThis } from "@/lib/suggest";
 import { backupNow } from "@/lib/backup";
@@ -436,4 +437,37 @@ export async function saveDiscoveredAction(_prev: DiscoverSaveState, form: FormD
   }
   revalidatePath("/", "layout");
   redirect(`/r/${id}?new=1`);
+}
+
+// ---------- Cook Mode: ask Claude ----------
+
+export type CookChatResult = { answer: string } | { error: string };
+
+/** A question about the recipe being cooked. The recipe itself is looked up here by id. */
+export async function askCookAction(input: { recipeId: number; count: number; step: number; turns: ChatTurn[] }): Promise<CookChatResult> {
+  await requirePerson();
+  const turns = (Array.isArray(input?.turns) ? input.turns : [])
+    .filter((t) => t && (t.role === "you" || t.role === "claude") && typeof t.text === "string" && t.text.trim())
+    .map((t) => ({ role: t.role, text: t.text.trim().slice(0, 1500) }))
+    .slice(-12);
+  if (!turns.length || turns[turns.length - 1].role !== "you") return { error: "Type a question first." };
+  if (!claudeReady()) return { error: "Claude isn't set up on the home computer." };
+  try {
+    return { answer: await askCookHelp(Number(input.recipeId), Number(input.count), Number(input.step), turns) };
+  } catch (e) {
+    if (!(e instanceof ClaudeError)) console.error("[claude] cook help failed:", e);
+    return { error: e instanceof ClaudeError ? e.message : "Something went wrong. Try again." };
+  }
+}
+
+/** Keep one of Claude's answers in the recipe's Notes, for next time. */
+export async function saveCookNoteAction(input: { recipeId: number; text: string }): Promise<{ ok: boolean }> {
+  const me = await requirePerson();
+  const id = Number(input?.recipeId);
+  const note = typeof input?.text === "string" ? input.text.trim().slice(0, 3000) : "";
+  if (!note || !getRecipe(id)) return { ok: false };
+  const day = new Date().toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  appendRecipeNote(id, `Tip from Claude (${day}, asked by ${me.name}):\n${note}`);
+  revalidatePath(`/r/${id}`);
+  return { ok: true };
 }
