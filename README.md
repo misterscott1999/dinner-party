@@ -3,12 +3,12 @@
 A family dinner app: recipes, "shortcut suppers" (dinners put together from store-bought shortcuts; called combos in the code), wish lists, a weekly planner with guest counts, a Walmart shopping list that drops into anyone’s Walmart cart, and after-dinner reviews.
 
 # Experience
-<img width="1179" height="2556" alt="IMG_1111" src="https://github.com/user-attachments/assets/b668b114-6c22-4179-b4dc-516d7c4741d3" />
-<img width="1179" height="2556" alt="IMG_1112" src="https://github.com/user-attachments/assets/8308e485-5917-45c7-8743-8dc9431fb7c6" />
-<img width="1179" height="2556" alt="IMG_1113" src="https://github.com/user-attachments/assets/1ea7f5a4-2e5e-48fb-9233-98e534143b5f" />
-<img width="1179" height="2556" alt="IMG_1114" src="https://github.com/user-attachments/assets/99b0595b-cc35-4c06-bb98-d78fd76a4dee" />
-<img width="1179" height="2556" alt="IMG_1115" src="https://github.com/user-attachments/assets/2999f2af-50b3-474b-9de9-64da995d6207" />
-<img width="1179" height="2556" alt="IMG_1116" src="https://github.com/user-attachments/assets/cd8c39c6-2896-49f3-aca2-19d6ad13b5d3" />
+<img width="300" alt="IMG_1111" src="https://github.com/user-attachments/assets/b668b114-6c22-4179-b4dc-516d7c4741d3" />
+<img width="300" alt="IMG_1112" src="https://github.com/user-attachments/assets/8308e485-5917-45c7-8743-8dc9431fb7c6" />
+<img width="300" alt="IMG_1113" src="https://github.com/user-attachments/assets/1ea7f5a4-2e5e-48fb-9233-98e534143b5f" />
+<img width="300" alt="IMG_1114" src="https://github.com/user-attachments/assets/99b0595b-cc35-4c06-bb98-d78fd76a4dee" />
+<img width="300" alt="IMG_1115" src="https://github.com/user-attachments/assets/2999f2af-50b3-474b-9de9-64da995d6207" />
+<img width="300" alt="IMG_1116" src="https://github.com/user-attachments/assets/cd8c39c6-2896-49f3-aca2-19d6ad13b5d3" />
 
 
 
