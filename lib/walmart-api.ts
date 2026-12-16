@@ -5,6 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "./db";
+import { itemIdFrom } from "./walmart";
 
 const DIR = path.join(DATA_DIR, "walmart");
 const BASE = "https://developer.api.walmart.com/api-proxy/service/affil/product/v2";
@@ -85,6 +86,11 @@ type RawItem = {
   longDescription?: string;
   stock?: string;
   offerType?: string;
+  marketplace?: boolean;
+  sellerInfo?: string;
+  attributes?: Record<string, string>;
+  /** Item ids of the same product in other sizes, pack counts or flavors (item lookup only, not search). */
+  variants?: number[];
 };
 
 export type Stock = "in" | "low" | "out" | "unknown";
@@ -102,6 +108,16 @@ export type WalmartItem = {
   servings: string;
   /** Short plain-text description. */
   about: string;
+  /** A third-party seller's name; "" when Walmart sells it. */
+  seller: string;
+  /** Walmart sells it in stores, so it comes with a pickup or delivery order (not shipped separately). */
+  pickup: boolean;
+  /** How many packages are bundled ("(2 pack) …" is 2). */
+  packs: number;
+  /** Other sizes of the same product, with a short label each ("Single", "2-pack", "Plain"). */
+  options?: (WalmartItem & { option: string })[];
+  variantIds?: string[];
+  attrs?: Record<string, string>;
 };
 
 /** Walmart's image server resizes on request: ask for a crisp 800px version. */
@@ -164,7 +180,28 @@ function toItem(r: RawItem): WalmartItem {
     stock: stockOf(r.stock),
     servings: servingsFrom(r.name, `${short} ${long}`),
     about: (short || long).slice(0, 600),
+    seller: r.marketplace && r.sellerInfo && r.sellerInfo !== "Walmart.com" ? r.sellerInfo : "",
+    pickup: /STORE/.test(r.offerType ?? ""),
+    packs: Math.max(1, parseInt(r.attributes?.["Multipack Quantity"] ?? "", 10) || 1),
+    variantIds: (r.variants ?? []).map(String),
+    attrs: r.attributes ?? {},
   };
+}
+
+const PACKS = "Multipack Quantity";
+const lower = (v?: string) => (v ?? "").trim().toLowerCase();
+
+/** Short labels that tell a product's variants apart: "Single", "2-pack", "Plain · 4-pack". */
+function optionLabels(items: WalmartItem[]): string[] {
+  const names = [...new Set(items.flatMap((i) => Object.keys(i.attrs ?? {})))].filter(
+    (n) => n !== PACKS && new Set(items.map((i) => lower(i.attrs?.[n]))).size > 1,
+  );
+  const packsDiffer = new Set(items.map((i) => i.packs)).size > 1;
+  return items.map((i) => {
+    const parts = names.map((n) => i.attrs?.[n] ?? "").filter(Boolean).map((v) => v.charAt(0).toUpperCase() + v.slice(1).toLowerCase());
+    if (packsDiffer) parts.push(i.packs === 1 ? "Single" : `${i.packs}-pack`);
+    return parts.join(" · ") || i.size || i.name;
+  });
 }
 
 /** Price and stock for up to many items at one store (Walmart allows 20 ids per call). */
@@ -194,22 +231,64 @@ export async function storeLookupDetailed(itemIds: string[], storeId: string): P
 
 /** Search the Walmart catalog, then fill in our store's price and stock. In-stock items first. */
 export async function searchProducts(query: string, storeId: string): Promise<WalmartItem[] | null> {
+  // A pasted walmart.com product link (or the Walmart app's share text, or an item number): just that item.
+  const link = query.match(/https?:\/\/\S+/)?.[0] ?? query;
+  const pastedId = itemIdFrom(link);
   const q = query.trim().slice(0, 80);
   if (!q) return [];
-  const data = await getJson<{ items?: RawItem[] }>(`${BASE}/search?query=${encodeURIComponent(q)}&numItems=15`, 60 * 60 * 1000);
-  if (!data) return null;
-  const found = (data.items ?? []).map(toItem);
+  let found: WalmartItem[];
+  if (pastedId) {
+    found = [{ itemId: pastedId, name: "", size: "", price: null, image: "", bigImage: "", stock: "unknown", servings: "", about: "", seller: "", pickup: true, packs: 1 }];
+  } else {
+    const data = await getJson<{ items?: RawItem[] }>(`${BASE}/search?query=${encodeURIComponent(q)}&numItems=15`, 60 * 60 * 1000);
+    if (!data) return null;
+    found = (data.items ?? []).map(toItem);
+  }
   const { found: local, missing } = await storeLookupDetailed(found.map((i) => i.itemId), storeId);
-  const rank: Record<Stock, number> = { in: 0, low: 1, unknown: 2, out: 3 };
-  return found
-    .map((i) => {
-      const l = local.get(i.itemId);
-      if (l) return { ...i, price: l.price ?? i.price, stock: l.stock, servings: i.servings || l.servings };
-      // Search still lists some items Walmart can't sell right now; the cart link would skip them.
-      return { ...i, stock: (missing.has(i.itemId) ? "out" : "unknown") as Stock };
-    })
+  const merged = found.flatMap((i) => {
+    const l = local.get(i.itemId);
+    if (l) return [{ ...l, servings: i.servings || l.servings, about: i.about || l.about }];
+    if (pastedId) return [];
+    // Search still lists some items Walmart can't sell right now; the cart link would skip them.
+    return [{ ...i, stock: (missing.has(i.itemId) ? "out" : "unknown") as Stock }];
+  });
+
+  // Search tends to show one size of a product (often a 2-pack). The item lookup lists its other sizes:
+  // fetch those too, so each product shows once, as the single pack, with the other sizes beside it.
+  const known = new Map(merged.map((i) => [i.itemId, i]));
+  const more = [...new Set(merged.flatMap((i) => i.variantIds ?? []))].filter((id) => !known.has(id)).slice(0, 60);
+  if (more.length) for (const [id, v] of (await storeLookupDetailed(more, storeId)).found) known.set(id, v);
+
+  const seen = new Set<string>();
+  const products: WalmartItem[] = [];
+  for (const hit of merged) {
+    if (seen.has(hit.itemId)) continue;
+    const family = [hit, ...(hit.variantIds ?? []).filter((id) => id !== hit.itemId).flatMap((id) => known.get(id) ?? [])]
+      .filter((v, n, all) => all.findIndex((x) => x.itemId === v.itemId) === n);
+    family.forEach((v) => seen.add(v.itemId));
+    if (family.length === 1) {
+      products.push(hit);
+      continue;
+    }
+    // Default: the same flavor/kind as the search hit, in the fewest packs Walmart has in stock.
+    const kind = (v: WalmartItem) => JSON.stringify(Object.entries(v.attrs ?? {}).filter(([k]) => k !== PACKS).map(([k, x]) => [k, lower(x)]).sort());
+    const buyable = (v: WalmartItem) => v.stock !== "out";
+    const pick =
+      family.filter((v) => kind(v) === kind(hit) && buyable(v)).sort((a, b) => a.packs - b.packs)[0] ??
+      (buyable(hit) ? hit : family.find(buyable) ?? hit);
+    const labels = optionLabels(family);
+    const options = family
+      .map((v, n) => ({ ...v, option: labels[n] }))
+      .sort((a, b) => kind(a).localeCompare(kind(b)) || a.packs - b.packs);
+    products.push({ ...pick, servings: pick.servings || hit.servings, options });
+  }
+
+  // Walmart's own, in-store items first; third-party sellers (often bulk cases, shipped) last.
+  const stockRank: Record<Stock, number> = { in: 0, low: 1, unknown: 2, out: 3 };
+  const sellerRank = (i: WalmartItem) => (i.seller ? 2 : i.pickup ? 0 : 1);
+  return products
     .map((i, n) => ({ i, n }))
-    .sort((a, b) => rank[a.i.stock] - rank[b.i.stock] || a.n - b.n)
+    .sort((a, b) => sellerRank(a.i) - sellerRank(b.i) || stockRank[a.i.stock] - stockRank[b.i.stock] || a.n - b.n)
     .map(({ i }) => i);
 }
 

@@ -15,7 +15,7 @@ const ourChip = "state-layer inline-flex h-10 items-center gap-1 rounded-full bg
 
 const money = (n: number | null) => (n == null ? "" : `$${n.toFixed(2)}`);
 
-function ProductCard({ item, href, children }: { item: WalmartItem; href?: string; children?: React.ReactNode }) {
+function ProductCard({ item, href, children, below }: { item: WalmartItem; href?: string; children?: React.ReactNode; below?: React.ReactNode }) {
   const s = STOCK_LABEL[item.stock];
   const photo = item.image ? (
     // eslint-disable-next-line @next/next/no-img-element
@@ -32,10 +32,16 @@ function ProductCard({ item, href, children }: { item: WalmartItem; href?: strin
         <span className={`inline-flex h-5 items-center rounded-xs px-1.5 type-label-s ${s.cls}`}>{s.text}</span>
       </p>
       {item.servings && <p className="mt-1 flex items-center gap-1 type-label-m text-on-surface-variant"><Icon name="restaurant" size={14} /> {item.servings}</p>}
+      {item.seller ? (
+        <p className="mt-1 flex items-start gap-1 type-label-m text-on-surface-variant"><Icon name="storefront" size={14} className="mt-0.5" /> Sold by {item.seller}, not Walmart · ships separately</p>
+      ) : !item.pickup && item.stock !== "unknown" ? (
+        <p className="mt-1 flex items-start gap-1 type-label-m text-on-surface-variant"><Icon name="storefront" size={14} className="mt-0.5" /> Online only · ships separately</p>
+      ) : null}
     </>
   );
   return (
-    <div className={`${listItem} items-center gap-3`}>
+    <div className={`${listItem} flex-col gap-2`}>
+    <div className="flex items-center gap-3">
       {href ? (
         <Link href={href} className="flex min-w-0 flex-1 items-center gap-3" aria-label={`More about ${item.name}`}>
           {photo}
@@ -51,6 +57,8 @@ function ProductCard({ item, href, children }: { item: WalmartItem; href?: strin
         </>
       )}
       {children}
+    </div>
+    {below}
     </div>
   );
 }
@@ -96,7 +104,7 @@ export default async function PickProductPage({ searchParams }: Props) {
             item={
               currentLive
                 ? { ...currentLive, image: current.image || currentLive.image }
-                : { itemId: current.itemId, name: current.label, size: current.size, image: current.image, bigImage: "", price: null, stock: currentGone ? "out" : "unknown", servings: "", about: "" }
+                : { itemId: current.itemId, name: current.label, size: current.size, image: current.image, bigImage: "", price: null, stock: currentGone ? "out" : "unknown", servings: "", about: "", seller: "", pickup: true, packs: 1 }
             }
             href={detail(current.itemId)}
           >
@@ -131,7 +139,34 @@ export default async function PickProductPage({ searchParams }: Props) {
         <>
         <ListGroup className="mt-4">
           {results.map((item) => (
-              <ProductCard key={item.itemId} item={item} href={detail(item.itemId)}>
+              <ProductCard key={item.itemId} item={item} href={detail(item.itemId)} below={item.options && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="type-label-m text-on-surface-variant">Sizes:</span>
+                  {item.options.map((o) => {
+                    const ours = current?.itemId === o.itemId;
+                    const shown = o.itemId === item.itemId;
+                    return (
+                      <form key={o.itemId} action={pickProductAction}>
+                        {hidden}
+                        <input type="hidden" name="itemId" value={o.itemId} />
+                        <input type="hidden" name="label" value={o.name} />
+                        <input type="hidden" name="size" value={o.size} />
+                        <input type="hidden" name="image" value={o.image || item.image} />
+                        <SubmitButton
+                          disabled={o.stock === "out"}
+                          title={`Use ${o.name}`}
+                          className={`state-layer inline-flex h-8 items-center gap-1 rounded-sm px-2.5 type-label-l disabled:opacity-40 ${
+                            ours ? "bg-gf-ok-container text-on-gf-ok-container" : shown ? "bg-secondary-container text-on-secondary-container" : "text-on-surface-variant ring-1 ring-inset ring-outline-variant"
+                          }`}
+                        >
+                          {ours && <Icon name="check" size={16} />}
+                          {o.option}{o.price != null ? ` · ${money(o.price)}` : ""}{o.stock === "out" ? " · out" : ""}
+                        </SubmitButton>
+                      </form>
+                    );
+                  })}
+                </div>
+              )}>
                 <form action={pickProductAction}>
                   {hidden}
                   <input type="hidden" name="itemId" value={item.itemId} />
@@ -149,7 +184,10 @@ export default async function PickProductPage({ searchParams }: Props) {
         </>
       )}
 
-      <p className="mt-4 text-center">
+      <p className="mt-4 px-2 text-center type-body-s text-on-surface-variant">
+        Not the size you want? Find it on walmart.com, tap Share, copy the link and paste it in the search box above.
+      </p>
+      <p className="mt-2 text-center">
         <a href={searchLink(q)} target="_blank" rel="noreferrer" className={btnText}>Search walmart.com instead <Icon name="open_in_new" size={18} /></a>
       </p>
     </main>
