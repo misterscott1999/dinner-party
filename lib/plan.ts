@@ -53,6 +53,28 @@ export function removeMeal(date: string) {
   db().prepare("DELETE FROM plan_meals WHERE date = ?").run(date);
 }
 
+/**
+ * Move the dinner on `from` to `to`. If `to` already has a dinner, the two swap nights.
+ * What's been bought for each dinner moves with it.
+ */
+export function moveMeal(from: string, to: string) {
+  if (from === to) return;
+  const d = db();
+  d.exec("BEGIN");
+  try {
+    for (const table of ["plan_meals", "shopped"]) {
+      const move = d.prepare(`UPDATE ${table} SET date = ? WHERE date = ?`);
+      move.run("moving", from);
+      move.run(from, to);
+      move.run(to, "moving");
+    }
+    d.exec("COMMIT");
+  } catch (e) {
+    d.exec("ROLLBACK");
+    throw e;
+  }
+}
+
 export function changeHeadcount(date: string, delta: number) {
   db().prepare("UPDATE plan_meals SET headcount = MIN(20, MAX(1, headcount + ?)) WHERE date = ?").run(delta, date);
 }

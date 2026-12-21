@@ -80,6 +80,7 @@ export default async function PlanPage({ searchParams }: { searchParams: Promise
                 <div className="-mr-3 ml-auto flex">
                   {(past || isToday) && <Link href={`/review/${meal.recipe.id}`} className={btnText}>Rate</Link>}
                   <Link href={`/plan/pick?date=${date}`} className={btnText}>Change</Link>
+                  <Link href={`/plan/move?date=${date}`} className={btnText}>Move</Link>
                   <form action={removeMealAction}>
                     <input type="hidden" name="date" value={date} />
                     <button className={btnTextMuted}>Remove</button>

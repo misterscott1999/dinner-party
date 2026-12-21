@@ -21,7 +21,7 @@ import { backupNow } from "@/lib/backup";
 import { PROTEINS, STARCHES, VEGGIES } from "@/lib/taxonomy";
 import {
   addExtra, changeHeadcount, defaultHeadcount, getProduct, removeExtra, removeMeal, removeProduct, saveProduct, setHave, setInCart,
-  markSent, setDinnerBought, setMeal, setQty, setSetting, undoSent,
+  markSent, moveMeal, setDinnerBought, setMeal, setQty, setSetting, undoSent,
 } from "@/lib/plan";
 import { walmartApiReady } from "@/lib/walmart-api";
 
@@ -207,6 +207,16 @@ export async function planMealAction(form: FormData) {
   setMeal(date, recipeId, num(form, "headcount") ?? defaultHeadcount());
   revalidatePath("/", "layout");
   redirect(planHref(date));
+}
+
+export async function moveMealAction(form: FormData) {
+  await requirePerson();
+  const from = str(form, "from");
+  const to = str(form, "to");
+  if (!isIsoDate(from) || !isIsoDate(to)) redirect("/plan");
+  moveMeal(from, to);
+  revalidatePath("/", "layout");
+  redirect(planHref(to));
 }
 
 export async function removeMealAction(form: FormData) {
